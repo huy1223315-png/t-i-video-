@@ -42,28 +42,53 @@ def _open(url, headers=None):
     req = urllib.request.Request(url, headers={"User-Agent": MOBILE_UA, **(headers or {})})
     return urllib.request.urlopen(req, timeout=20)
 
+def _find_item(node):
+    """Tìm bất kỳ chỗ nào trong dữ liệu có thông tin video (play_addr)."""
+    if isinstance(node, dict):
+        v = node.get("video")
+        if isinstance(v, dict) and isinstance(v.get("play_addr"), dict) and v["play_addr"].get("url_list"):
+            return node
+        for x in node.values():
+            r = _find_item(x)
+            if r:
+                return r
+    elif isinstance(node, list):
+        for x in node:
+            r = _find_item(x)
+            if r:
+                return r
+    return None
+
 def douyin_item(url):
     final = _open(url).geturl()  # tự theo chuyển hướng của link ngắn v.douyin.com
-    m = re.search(r"/(?:video|note)/(\d+)", final) or re.search(r"modal_id=(\d+)", final)
-    if not m:
-        raise ValueError("no id")
-    page = _open(f"https://www.iesdouyin.com/share/video/{m.group(1)}/").read().decode("utf-8", "ignore")
+    m = re.search(r"/(video|note)/(\d+)", final)
+    kind, vid = (m.group(1), m.group(2)) if m else ("video", (re.search(r"modal_id=(\d+)", final) or [None, None])[1])
+    if not vid:
+        raise ValueError("không thấy mã video trong link: " + final[:80])
+    page = _open(f"https://www.iesdouyin.com/share/{kind}/{vid}/").read().decode("utf-8", "ignore")
     idx = page.find("_ROUTER_DATA")
     if idx < 0:
         raise ValueError("trang Douyin không có dữ liệu video (có thể bị chặn)")
     data, _ = json.JSONDecoder().raw_decode(page[page.index("{", idx):])
-    for v in data["loaderData"].values():
-        items = ((v or {}).get("videoInfoRes") or {}).get("item_list")
-        if items:
-            it = items[0]
-            return {
-                "id": m.group(1),
-                "title": it.get("desc") or "douyin",
-                "author": (it.get("author") or {}).get("nickname", ""),
-                "thumbnail": ((it["video"].get("cover") or {}).get("url_list") or [None])[0],
-                "video_url": it["video"]["play_addr"]["url_list"][0].replace("playwm", "play"),
-            }
-    raise ValueError("no item")
+    it = _find_item(data)
+    if not it:
+        brief = {}
+        for k, v in (data.get("loaderData") or {}).items():
+            r = (v or {}).get("videoInfoRes") if isinstance(v, dict) else None
+            if isinstance(r, dict):
+                brief[k[:12]] = {"code": r.get("status_code"), "n": len(r.get("item_list") or []),
+                                 "filter": str(r.get("filter_list"))[:80]}
+            else:
+                brief[k[:12]] = list(v)[:4] if isinstance(v, dict) else str(v)[:20]
+        raise ValueError("no item " + json.dumps(brief, ensure_ascii=False)[:220])
+    v = it["video"]
+    return {
+        "id": vid,
+        "title": it.get("desc") or "douyin",
+        "author": (it.get("author") or {}).get("nickname", ""),
+        "thumbnail": ((v.get("cover") or {}).get("url_list") or [None])[0],
+        "video_url": v["play_addr"]["url_list"][0].replace("playwm", "play"),
+    }
 
 @app.get("/")
 def index():
