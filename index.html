@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tải video TikTok và Douyin</title>
+<meta name="description" content="Dán liên kết TikTok hoặc Douyin, bấm Tải xuống để lưu video MP4 hoặc âm thanh MP3.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f6;--ink:#161b2e;--mute:#5d6580;--card:#fff;--line:#d5dae6;--accent:#2f4bff;--accent-ink:#fff;--err:#c4264a}
+@media (prefers-color-scheme:dark){:root{--bg:#10131f;--ink:#eef0f8;--mute:#9aa2bd;--card:#1a1f31;--line:#2c3350;--accent:#7b8dff;--accent-ink:#10131f;--err:#ff7a98}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:400 16px/1.6 "Be Vietnam Pro",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:12vh 20px 40px}
+main{width:100%;max-width:720px}
+h1{font-size:clamp(2rem,6vw,3.4rem);line-height:1.1;font-weight:800;letter-spacing:-.02em;margin:0 0 12px}
+.sub{color:var(--mute);margin:0 0 32px;max-width:46ch}
+.bar{display:flex;gap:8px;background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:8px}
+.bar:focus-within{border-color:var(--accent)}
+.bar input{flex:1;min-width:0;border:0;outline:0;background:none;color:inherit;font:inherit;padding:10px 12px}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 20px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.6;cursor:wait}
+.ghost{background:none;color:var(--mute);border:1px solid var(--line)}
+.go{background:var(--accent);color:var(--accent-ink)}
+#msg{min-height:1.6em;margin:14px 4px 0;color:var(--mute)}
+#msg.err{color:var(--err)}
+.result{display:flex;gap:18px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:20px}
+.result[hidden]{display:none}
+.result img{width:112px;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:var(--line);flex:none}
+.meta{display:flex;flex-direction:column;min-width:0}
+.meta h2{font-size:1rem;margin:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.meta p{margin:4px 0 16px;color:var(--mute);font-size:.9rem}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+footer{margin-top:48px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
+@media (max-width:480px){.bar{flex-wrap:wrap}.bar input{flex-basis:100%}.bar button{flex:1}.result img{width:84px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Tải video TikTok và Douyin</h1>
+  <p class="sub">Dán liên kết, bấm Tải xuống. Không cần đăng nhập, không cần cài ứng dụng.</p>
+
+  <div class="bar">
+    <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Dán liên kết TikTok hoặc Douyin vào đây" aria-label="Liên kết video">
+    <button class="ghost" id="paste" type="button">Dán</button>
+    <button class="go" id="go" type="button">Tải xuống</button>
+  </div>
+  <div id="msg" role="status" aria-live="polite"></div>
+
+  <section class="result" id="result" hidden>
+    <img id="thumb" alt="" referrerpolicy="no-referrer">
+    <div class="meta">
+      <h2 id="title"></h2>
+      <p id="author"></p>
+      <div class="acts">
+        <button class="go" data-type="video">Tải MP4</button>
+        <button class="ghost" data-type="audio">Tải MP3</button>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Chỉ tải video bạn có quyền sử dụng. Hãy tôn trọng bản quyền của người sáng tạo.</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const url = $("url"), msg = $("msg"), go = $("go"), result = $("result");
+const say = (t, err) => { msg.textContent = t; msg.className = err ? "err" : ""; };
+
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Có lỗi xảy ra. Hãy thử lại.");
+  return d;
+}
+
+async function lookup() {
+  if (!url.value.trim()) return say("Hãy dán liên kết video trước.", true);
+  go.disabled = true; result.hidden = true; say("Đang lấy thông tin video...");
+  try {
+    const d = await post("/api/info", {url: url.value});
+    $("thumb").src = d.thumbnail || "";
+    $("title").textContent = d.title;
+    $("author").textContent = d.author ? "Tác giả: " + d.author : "";
+    result.hidden = false; say("");
+  } catch (e) { say(e.message, true); }
+  go.disabled = false;
+}
+
+async function save(type, btn) {
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "Đang tải...";
+  try {
+    const r = await fetch("/api/download?type=" + type + "&url=" + encodeURIComponent(url.value));
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Tải không thành công.");
+    const name = decodeURIComponent((r.headers.get("Content-Disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)?.[1] || "video");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    say("Đã tải xong.");
+  } catch (e) { say(e.message, true); }
+  btn.disabled = false; btn.textContent = label;
+}
+
+go.onclick = lookup;
+url.onkeydown = e => { if (e.key === "Enter") lookup(); };
+$("paste").onclick = async () => {
+  try { url.value = await navigator.clipboard.readText(); lookup(); }
+  catch { say("Trình duyệt chưa cho phép dán. Hãy nhấn giữ vào ô và chọn Dán.", true); }
+};
+result.querySelectorAll("[data-type]").forEach(b => b.onclick = () => save(b.dataset.type, b));
+</script>
+</body>
+</html>
