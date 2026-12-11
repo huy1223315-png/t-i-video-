@@ -48,8 +48,10 @@ def douyin_item(url):
     if not m:
         raise ValueError("no id")
     page = _open(f"https://www.iesdouyin.com/share/video/{m.group(1)}/").read().decode("utf-8", "ignore")
-    m2 = re.search(r"window\._ROUTER_DATA\s*=\s*(\{.*?\})\s*</script>", page, re.S)
-    data = json.loads(m2.group(1))
+    idx = page.find("_ROUTER_DATA")
+    if idx < 0:
+        raise ValueError("trang Douyin không có dữ liệu video (có thể bị chặn)")
+    data, _ = json.JSONDecoder().raw_decode(page[page.index("{", idx):])
     for v in data["loaderData"].values():
         items = ((v or {}).get("videoInfoRes") or {}).get("item_list")
         if items:
@@ -76,6 +78,7 @@ def info():
     url = get_url()
     if not url:
         return jsonify(error="Liên kết không hợp lệ. Hãy dán liên kết TikTok hoặc Douyin."), 400
+    detail = ""
     try:
         with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
             d = ydl.extract_info(url, download=False)
@@ -87,10 +90,10 @@ def info():
             try:
                 it = douyin_item(url)
                 return jsonify(title=it["title"], author=it["author"], thumbnail=it["thumbnail"])
-            except Exception:
-                pass
+            except Exception as e:
+                detail = f" [Douyin: {type(e).__name__}: {str(e)[:80]}]"
     return jsonify(error="Không lấy được video. Video có thể ở chế độ riêng tư, đã bị xóa, "
-                         "hoặc TikTok/Douyin đang chặn máy chủ. Hãy thử lại sau."), 422
+                         "hoặc TikTok/Douyin đang chặn máy chủ. Hãy thử lại sau." + detail), 422
 
 @app.get("/api/download")
 def download():
