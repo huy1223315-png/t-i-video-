@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Công cụ video: tải TikTok, chỉnh sửa, tạo GIF</title>
 <meta name="description" content="Tải video TikTok, cắt và chỉnh sửa video, chuyển video thành GIF. Miễn phí, không cần đăng nhập.">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-L58KFPPX7T"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-L58KFPPX7T');
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -132,6 +139,7 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
 const $ = id => document.getElementById(id);
 const say = (el, t, err) => { el.textContent = t; el.className = "msg" + (err ? " err" : ""); };
 const MAX = 100 * 1024 * 1024;
+const track = (n) => { try { gtag("event", n); } catch (e) {} };
 let current = null, currentUrl = null;
 
 /* Tab */
@@ -199,7 +207,7 @@ async function save(type, btn) {
     const r = await fetch("/api/download?type=" + type + "&url=" + encodeURIComponent(url.value));
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Tải không thành công.");
     const name = fname(r, type === "audio" ? "audio.mp3" : "video.mp4"), blob = await r.blob();
-    saveBlob(blob, name); say(dlMsg, "Đã tải xong.");
+    saveBlob(blob, name); say(dlMsg, "Đã tải xong."); track(type === "audio" ? "download_mp3" : "download_video");
     if (type === "video") { setCurrent(new File([blob], name, {type: blob.type || "video/mp4"})); $("after").hidden = false; }
   } catch (e) { say(dlMsg, e.message, true); }
   btn.disabled = false; btn.textContent = label;
@@ -227,7 +235,7 @@ async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
     const a = document.createElement("a");
     a.className = "btn go"; a.href = u; a.download = name;
     a.textContent = "Tải về (" + (blob.size / 1048576).toFixed(1) + " MB)";
-    outEl.append(media, a); say(msgEl, "Xong rồi.");
+    outEl.append(media, a); say(msgEl, "Xong rồi."); track(isGif ? "make_gif" : "edit_video");
   } catch (e) { say(msgEl, e.message, true); }
   btn.disabled = false;
 }

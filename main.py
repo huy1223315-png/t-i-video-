@@ -22,6 +22,10 @@ def limited(ip, limit=20, window=60):
     q.append(now)
     return len(q) > limit
 
+def why(e):
+    """Rút gọn lý do lỗi của yt-dlp để dễ chẩn đoán."""
+    return " [" + re.sub(r"\x1b\[[0-9;]*m", "", str(e)).replace("\n", " ")[:170] + "]"
+
 def err(msg, code=400):
     return jsonify(error=msg), code
 
@@ -55,9 +59,9 @@ def info():
     try:
         with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
             d = ydl.extract_info(url, download=False)
-    except Exception:
+    except Exception as e:
         return err("Không lấy được video. Video có thể ở chế độ riêng tư, đã bị xóa, "
-                   "hoặc TikTok đang chặn máy chủ. Hãy thử lại sau.", 422)
+                   "hoặc TikTok đang chặn máy chủ. Hãy thử lại sau." + why(e), 422)
     return jsonify(title=d.get("title") or "video", author=d.get("uploader") or d.get("channel") or "",
                    thumbnail=d.get("thumbnail"), duration=d.get("duration"))
 
@@ -80,9 +84,9 @@ def download():
         with yt_dlp.YoutubeDL(ydl_opts(**extra)) as ydl:
             d = ydl.extract_info(url, download=True)
         path = next(Path(tmp).iterdir())
-    except Exception:
+    except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True)
-        return err("Tải không thành công. Hãy thử lại sau.", 422)
+        return err("Tải không thành công. Hãy thử lại sau." + why(e), 422)
     name = re.sub(r'[\\/:*?"<>|\n\r]+', " ", d.get("title") or "video").strip()[:80] or "video"
     return send_result(path, f"{name}{path.suffix}", tmp)
 
