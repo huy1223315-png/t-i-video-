@@ -1,4 +1,4 @@
-import os, re, shutil, subprocess, tempfile, threading, time, webbrowser
+import json, os, re, shutil, subprocess, tempfile, threading, time, webbrowser
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -156,6 +156,50 @@ def edit():
         else:  # chỉ cắt/tắt tiếng: sao chép luồng, rất nhanh
             args += ["-c", "copy", "-avoid_negative_ts", "make_zero"] + (["-an"] if mute else [])
         run_ffmpeg(args + [str(out)])
+    except ValueError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return err(str(e))
+    return send_result(out, f"{stem}-edit.mp4", tmp)
+
+def has_audio(path):
+    p = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True)
+    return "Audio:" in p.stderr
+
+@app.post("/api/export")
+def export():
+    """Xuất video từ dòng thời gian: danh sách clip {s,e,speed,vol,fi,fo} cắt từ một video gốc."""
+    if limited(request.remote_addr, limit=6):
+        return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
+    tmp = tempfile.mkdtemp()
+    try:
+        src, stem = save_upload(tmp)
+        try:
+            raw = json.loads(request.form.get("clips", "[]"))[:40]
+            clips = [{"s": max(0.0, float(c["s"])), "e": float(c["e"]),
+                      "speed": min(2.0, max(0.5, float(c.get("speed", 1)))),
+                      "vol": min(2.0, max(0.0, float(c.get("vol", 1)))),
+                      "fi": max(0.0, float(c.get("fi", 0))), "fo": max(0.0, float(c.get("fo", 0)))} for c in raw]
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("Dữ liệu dòng thời gian không hợp lệ.")
+        if not clips or any(c["e"] - c["s"] < 0.05 for c in clips):
+            raise ValueError("Dòng thời gian trống hoặc có đoạn quá ngắn.")
+        audio = has_audio(src)
+        parts, joins = [], ""
+        for i, c in enumerate(clips):
+            d = (c["e"] - c["s"]) / c["speed"]
+            parts.append(f"[0:v]trim=start={c['s']:.3f}:end={c['e']:.3f},setpts=(PTS-STARTPTS)/{c['speed']:g}[v{i}]")
+            if audio:
+                a = f"[0:a]atrim=start={c['s']:.3f}:end={c['e']:.3f},asetpts=PTS-STARTPTS,atempo={c['speed']:g},volume={c['vol']:g}"
+                if c["fi"]: a += f",afade=t=in:st=0:d={min(c['fi'], d):g}"
+                if c["fo"]: a += f",afade=t=out:st={max(0, d - c['fo']):g}:d={min(c['fo'], d):g}"
+                parts.append(a + f"[a{i}]")
+            joins += f"[v{i}]" + (f"[a{i}]" if audio else "")
+        parts.append(f"{joins}concat=n={len(clips)}:v=1:a={1 if audio else 0}[vc]" + ("[a]" if audio else ""))
+        parts.append("[vc]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]")
+        out = Path(tmp) / "out.mp4"
+        args = ["-i", str(src), "-filter_complex", ";".join(parts), "-map", "[v]"] + (["-map", "[a]"] if audio else [])
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"] + (["-c:a", "aac", "-b:a", "128k"] if audio else [])
+        run_ffmpeg(args + ["-movflags", "+faststart", str(out)])
     except ValueError as e:
         shutil.rmtree(tmp, ignore_errors=True)
         return err(str(e))

@@ -55,6 +55,12 @@ video,.out img{display:block;width:100%;max-height:340px;border-radius:10px;back
 .inline button{padding:6px 10px;font-size:.8rem;white-space:nowrap}
 .chk{flex-direction:row!important;align-items:center;gap:8px!important;color:var(--ink)!important}
 .full{grid-column:1/-1}
+.tl{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.tlin{position:relative}.clips{display:flex;gap:2px;height:56px}
+.clip{min-width:14px;background:var(--accent);color:var(--accent-ink);border-radius:8px;font-size:.75rem;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:.5;overflow:hidden}
+.clip.sel{opacity:1;outline:3px solid var(--ink)}
+.head{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:var(--err);border-radius:2px;pointer-events:none}
+input[type=range]{width:100%}
 .note{font-size:.85rem;color:var(--mute);margin:10px 0 0}
 .out{margin-top:16px}.out .go{margin-top:12px}
 footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
@@ -103,17 +109,24 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
   <!-- CHỈNH SỬA -->
   <section class="panel" id="p-ed" hidden>
     <label class="pick"><input type="file" accept="video/*" data-file><span class="fname">Chọn video từ máy (tối đa 100 MB)</span></label>
-    <video controls playsinline preload="metadata" class="pv" id="edVid"></video>
-    <div class="grid">
-      <label>Bắt đầu (giây)<span class="inline"><input type="number" id="ed-start" min="0" step="0.1" value="0"><button class="ghost" type="button" data-now="ed-start">Lấy từ video</button></span></label>
-      <label>Kết thúc (giây, để trống = hết)<span class="inline"><input type="number" id="ed-end" min="0" step="0.1"><button class="ghost" type="button" data-now="ed-end">Lấy từ video</button></span></label>
-      <label>Xoay<select id="ed-rotate"><option value="0">Không xoay</option><option value="90">Xoay phải 90°</option><option value="180">Xoay 180°</option><option value="270">Xoay trái 90°</option></select></label>
-      <label>Độ phân giải<select id="ed-height"><option value="0">Giữ nguyên</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
-      <label>Tốc độ<select id="ed-speed"><option value="0.5">Chậm 0.5x</option><option value="1" selected>Bình thường</option><option value="1.5">Nhanh 1.5x</option><option value="2">Nhanh 2x</option></select></label>
-      <label class="chk"><input type="checkbox" id="ed-mute"> Tắt tiếng</label>
-      <label class="chk full"><input type="checkbox" id="ed-precise" checked> Cắt chính xác (chậm hơn một chút). Bỏ chọn nếu muốn cắt nhanh, có thể lệch vài giây.</label>
+    <video playsinline preload="metadata" class="pv" id="edVid"></video>
+    <div class="acts" style="margin-top:12px;align-items:center">
+      <button class="go" id="ed-play" type="button">▶ Phát</button>
+      <span id="ed-time" class="note" style="margin:0">0:00.0 / 0:00.0</span>
+      <button class="ghost" id="ed-split" type="button">✂ Tách tại đầu phát</button>
+      <button class="ghost" id="ed-dup" type="button">Nhân đôi</button>
+      <button class="ghost" id="ed-del" type="button">Xóa</button>
+      <button class="ghost" id="ed-undo" type="button">Hoàn tác</button>
     </div>
-    <p style="margin:18px 0 0"><button class="go" id="ed-go" type="button">Xử lý video</button></p>
+    <div class="tl"><div class="tlin"><div class="clips" id="tl-clips"></div><div class="head" id="tl-head"></div></div></div>
+    <p class="note">Bấm vào dòng thời gian để di chuyển đầu phát, bấm vào một đoạn để chọn rồi chỉnh bên dưới.</p>
+    <div class="grid">
+      <label>Tốc độ đoạn đang chọn<select id="ed-speed"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+      <label>Âm lượng: <b id="ed-volv">100%</b><input type="range" id="ed-vol" min="0" max="2" step="0.05" value="1"></label>
+      <label>Âm vào dần (giây)<input type="number" id="ed-fi" min="0" max="10" step="0.5" value="0"></label>
+      <label>Âm nhỏ dần (giây)<input type="number" id="ed-fo" min="0" max="10" step="0.5" value="0"></label>
+    </div>
+    <p style="margin:18px 0 0"><button class="go" id="ed-go" type="button">Xuất video</button></p>
     <div class="msg" id="ed-msg" role="status" aria-live="polite"></div>
     <div class="out" id="ed-out"></div>
   </section>
@@ -239,15 +252,91 @@ async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
   } catch (e) { say(msgEl, e.message, true); }
   btn.disabled = false;
 }
-$("ed-go").onclick = e => run(e.target, "/api/edit", {
-  start: $("ed-start").value || 0, end: $("ed-end").value, rotate: $("ed-rotate").value,
-  height: $("ed-height").value, speed: $("ed-speed").value,
-  mute: $("ed-mute").checked ? 1 : 0, precise: $("ed-precise").checked ? 1 : 0
-}, $("ed-msg"), $("ed-out"), false);
 $("gif-go").onclick = e => run(e.target, "/api/gif", {
   start: $("gif-start").value || 0, duration: $("gif-dur").value || 5,
   fps: $("gif-fps").value, width: $("gif-width").value
 }, $("gif-msg"), $("gif-out"), true);
+
+/* Trình chỉnh sửa theo dòng thời gian */
+const ev = $("edVid");
+let clips = [], sel = 0, ci = 0, hist = [], playing = false, tlT = 0;
+const fmt = s => { s = Math.max(0, s); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + "." + Math.floor(s % 1 * 10); };
+const cdur = c => (c.e - c.s) / c.speed;
+const total = () => clips.reduce((a, c) => a + cdur(c), 0);
+const startOf = i => clips.slice(0, i).reduce((a, c) => a + cdur(c), 0);
+function locate(t) {
+  let a = 0;
+  for (let i = 0; i < clips.length; i++) {
+    const d = cdur(clips[i]);
+    if (t < a + d || i === clips.length - 1) return {i, src: clips[i].s + Math.min(d, Math.max(0, t - a)) * clips[i].speed};
+    a += d;
+  }
+}
+const snap = () => hist.push(JSON.stringify(clips));
+function applyClip(i) {
+  ci = i; ev.playbackRate = clips[i].speed;
+  ev.volume = Math.min(1, clips[i].vol); ev.muted = clips[i].vol === 0;
+}
+function seek(t) {
+  if (!clips.length) return;
+  tlT = Math.min(Math.max(0, t), total());
+  const l = locate(tlT); applyClip(l.i); ev.currentTime = l.src; paint();
+}
+function paint() {
+  $("tl-head").style.left = (total() ? tlT / total() * 100 : 0) + "%";
+  $("ed-time").textContent = fmt(tlT) + " / " + fmt(total());
+}
+function render() {
+  const box = $("tl-clips"); box.innerHTML = "";
+  clips.forEach((c, i) => {
+    const d = document.createElement("div");
+    d.className = "clip" + (i === sel ? " sel" : ""); d.style.flex = cdur(c) + " 1 0"; d.textContent = fmt(cdur(c));
+    d.onclick = e => { sel = i; seek(startOf(i) + e.offsetX / d.clientWidth * cdur(c)); render(); };
+    box.append(d);
+  });
+  const c = clips[sel]; if (!c) return;
+  $("ed-speed").value = String(c.speed); $("ed-vol").value = c.vol; $("ed-volv").textContent = Math.round(c.vol * 100) + "%";
+  $("ed-fi").value = c.fi; $("ed-fo").value = c.fo; paint();
+}
+function tick() {
+  if (!playing) return;
+  const c = clips[ci];
+  if (ev.currentTime >= c.e - 0.03) {
+    if (ci < clips.length - 1) { applyClip(ci + 1); ev.currentTime = clips[ci].s; }
+    else { playing = false; ev.pause(); $("ed-play").textContent = "▶ Phát"; tlT = total(); paint(); return; }
+  }
+  tlT = startOf(ci) + (ev.currentTime - clips[ci].s) / clips[ci].speed; paint();
+  requestAnimationFrame(tick);
+}
+ev.onloadedmetadata = () => {
+  clips = [{s: 0, e: ev.duration, speed: 1, vol: 1, fi: 0, fo: 0}]; sel = 0; hist = []; playing = false;
+  $("ed-play").textContent = "▶ Phát"; seek(0); render();
+};
+$("ed-play").onclick = () => {
+  if (!clips.length) return say($("ed-msg"), "Hãy chọn video trước.", true);
+  if (playing) { playing = false; ev.pause(); $("ed-play").textContent = "▶ Phát"; return; }
+  if (tlT >= total() - 0.05) seek(0);
+  playing = true; $("ed-play").textContent = "⏸ Dừng"; ev.play(); tick();
+};
+$("ed-split").onclick = () => {
+  if (!clips.length) return;
+  const l = locate(tlT), c = clips[l.i];
+  if (l.src - c.s < 0.1 || c.e - l.src < 0.1) return say($("ed-msg"), "Hãy đặt đầu phát vào giữa một đoạn rồi tách.", true);
+  snap(); clips.splice(l.i, 1, {...c, e: l.src, fo: 0}, {...c, s: l.src, fi: 0}); sel = l.i + 1; say($("ed-msg"), ""); render();
+};
+$("ed-dup").onclick = () => { if (clips.length) { snap(); clips.splice(sel + 1, 0, {...clips[sel]}); sel++; render(); } };
+$("ed-del").onclick = () => {
+  if (clips.length < 2) return say($("ed-msg"), "Phải còn ít nhất một đoạn.", true);
+  snap(); clips.splice(sel, 1); sel = Math.min(sel, clips.length - 1); seek(Math.min(tlT, total())); render();
+};
+$("ed-undo").onclick = () => { if (hist.length) { clips = JSON.parse(hist.pop()); sel = Math.min(sel, clips.length - 1); seek(0); render(); } };
+const setProp = (k, v) => { if (!clips.length) return; snap(); clips[sel][k] = v; applyClip(ci); render(); };
+$("ed-speed").onchange = e => setProp("speed", +e.target.value);
+$("ed-vol").onchange = e => setProp("vol", +e.target.value);
+$("ed-vol").oninput = e => $("ed-volv").textContent = Math.round(e.target.value * 100) + "%";
+$("ed-fi").onchange = e => setProp("fi", Math.max(0, +e.target.value || 0));
+$("ed-fo").onchange = e => setProp("fo", Math.max(0, +e.target.value || 0));
+$("ed-go").onclick = e => run(e.target, "/api/export", {clips: JSON.stringify(clips)}, $("ed-msg"), $("ed-out"), false);
 </script>
 </body>
 </html>
