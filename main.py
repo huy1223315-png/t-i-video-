@@ -1,16 +1,18 @@
-import json, os, re, shutil, tempfile, time, urllib.request
+import os, re, shutil, subprocess, tempfile, threading, time, webbrowser
 from collections import defaultdict, deque
 from pathlib import Path
 
+import imageio_ffmpeg
 import yt_dlp
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()  # ffmpeg có sẵn trong gói cài đặt, không cần cài thêm
+
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # video tải lên tối đa 100 MB
 
 URL_RE = re.compile(r"https?://[^\s]+", re.I)
-HOST_RE = re.compile(r"^https?://([\w-]+\.)*(tiktok\.com|douyin\.com|iesdouyin\.com)(/|$)", re.I)
-MOBILE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 "
-             "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1")
+TIKTOK_RE = re.compile(r"^https?://([\w-]+\.)*tiktok\.com(/|$)", re.I)
 
 hits = defaultdict(deque)
 def limited(ip, limit=20, window=60):
@@ -20,75 +22,163 @@ def limited(ip, limit=20, window=60):
     q.append(now)
     return len(q) > limit
 
+def err(msg, code=400):
+    return jsonify(error=msg), code
+
+def send_result(path, name, tmp):
+    resp = send_file(path, as_attachment=True, download_name=name)
+    resp.call_on_close(lambda: shutil.rmtree(tmp, ignore_errors=True))
+    return resp
+
+# ---------------- Tải video TikTok ----------------
 def ydl_opts(**extra):
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
-            "socket_timeout": 20, "retries": 3, "extractor_retries": 3}
-    if os.environ.get("COOKIES_FILE"):
-        opts["cookiefile"] = os.environ["COOKIES_FILE"]
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "socket_timeout": 20,
+            "retries": 3, "extractor_retries": 3, "ffmpeg_location": FFMPEG}
     opts.update(extra)
     return opts
 
 def get_url():
-    raw = (request.values.get("url") or (request.get_json(silent=True) or {}).get("url") or "")
+    raw = request.values.get("url") or (request.get_json(silent=True) or {}).get("url") or ""
     m = URL_RE.search(raw)
-    url = m.group(0).rstrip(".,)，。") if m else ""
-    return url if HOST_RE.match(url) else None
+    url = m.group(0).rstrip(".,)") if m else ""
+    if "douyin.com" in url.lower():
+        return None, "Douyin tạm thời chưa được hỗ trợ. Hiện chỉ tải được video TikTok."
+    return (url, None) if TIKTOK_RE.match(url) else (None, "Liên kết không hợp lệ. Hãy dán liên kết TikTok.")
 
-def is_douyin(url):
-    return "douyin.com" in url.lower()
+@app.post("/api/info")
+def info():
+    if limited(request.remote_addr):
+        return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
+    url, msg = get_url()
+    if not url:
+        return err(msg)
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
+            d = ydl.extract_info(url, download=False)
+    except Exception:
+        return err("Không lấy được video. Video có thể ở chế độ riêng tư, đã bị xóa, "
+                   "hoặc TikTok đang chặn máy chủ. Hãy thử lại sau.", 422)
+    return jsonify(title=d.get("title") or "video", author=d.get("uploader") or d.get("channel") or "",
+                   thumbnail=d.get("thumbnail"), duration=d.get("duration"))
 
-# ---- Douyin dự phòng: đọc trang chia sẻ dành cho điện thoại ----
-def _open(url, headers=None):
-    req = urllib.request.Request(url, headers={"User-Agent": MOBILE_UA, **(headers or {})})
-    return urllib.request.urlopen(req, timeout=20)
+@app.get("/api/download")
+def download():
+    if limited(request.remote_addr, limit=10):
+        return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
+    url, msg = get_url()
+    if not url:
+        return err(msg)
+    kind = request.args.get("type", "video")
+    tmp = tempfile.mkdtemp()
+    extra = {"outtmpl": f"{tmp}/%(id)s.%(ext)s"}
+    if kind == "audio":
+        extra.update(format="bestaudio/best", postprocessors=[
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}])
+    else:
+        extra["format"] = "best[ext=mp4]/best"
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts(**extra)) as ydl:
+            d = ydl.extract_info(url, download=True)
+        path = next(Path(tmp).iterdir())
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return err("Tải không thành công. Hãy thử lại sau.", 422)
+    name = re.sub(r'[\\/:*?"<>|\n\r]+', " ", d.get("title") or "video").strip()[:80] or "video"
+    return send_result(path, f"{name}{path.suffix}", tmp)
 
-def _find_item(node):
-    """Tìm bất kỳ chỗ nào trong dữ liệu có thông tin video (play_addr)."""
-    if isinstance(node, dict):
-        v = node.get("video")
-        if isinstance(v, dict) and isinstance(v.get("play_addr"), dict) and v["play_addr"].get("url_list"):
-            return node
-        for x in node.values():
-            r = _find_item(x)
-            if r:
-                return r
-    elif isinstance(node, list):
-        for x in node:
-            r = _find_item(x)
-            if r:
-                return r
-    return None
+# ---------------- Chỉnh sửa video & tạo GIF (ffmpeg) ----------------
+def run_ffmpeg(args, timeout=280):
+    try:
+        p = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *args],
+                           capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ValueError("Xử lý quá lâu. Hãy dùng video ngắn hơn hoặc nhỏ hơn.")
+    if p.returncode:
+        raise ValueError("Không xử lý được video này. Hãy thử file khác (MP4 là tốt nhất).")
 
-def douyin_item(url):
-    final = _open(url).geturl()  # tự theo chuyển hướng của link ngắn v.douyin.com
-    m = re.search(r"/(video|note)/(\d+)", final)
-    kind, vid = (m.group(1), m.group(2)) if m else ("video", (re.search(r"modal_id=(\d+)", final) or [None, None])[1])
-    if not vid:
-        raise ValueError("không thấy mã video trong link: " + final[:80])
-    page = _open(f"https://www.iesdouyin.com/share/{kind}/{vid}/").read().decode("utf-8", "ignore")
-    idx = page.find("_ROUTER_DATA")
-    if idx < 0:
-        raise ValueError("trang Douyin không có dữ liệu video (có thể bị chặn)")
-    data, _ = json.JSONDecoder().raw_decode(page[page.index("{", idx):])
-    it = _find_item(data)
-    if not it:
-        brief = {}
-        for k, v in (data.get("loaderData") or {}).items():
-            r = (v or {}).get("videoInfoRes") if isinstance(v, dict) else None
-            if isinstance(r, dict):
-                brief[k[:12]] = {"code": r.get("status_code"), "n": len(r.get("item_list") or []),
-                                 "filter": str(r.get("filter_list"))[:80]}
-            else:
-                brief[k[:12]] = list(v)[:4] if isinstance(v, dict) else str(v)[:20]
-        raise ValueError("no item " + json.dumps(brief, ensure_ascii=False)[:220])
-    v = it["video"]
-    return {
-        "id": vid,
-        "title": it.get("desc") or "douyin",
-        "author": (it.get("author") or {}).get("nickname", ""),
-        "thumbnail": ((v.get("cover") or {}).get("url_list") or [None])[0],
-        "video_url": v["play_addr"]["url_list"][0].replace("playwm", "play"),
-    }
+def save_upload(tmp):
+    f = request.files.get("file")
+    if not f or not f.filename:
+        raise ValueError("Bạn chưa chọn video.")
+    path = Path(tmp) / ("in" + (Path(f.filename).suffix[:8] or ".mp4"))
+    f.save(path)
+    return path, Path(f.filename).stem[:60] or "video"
+
+def fnum(key, default, lo, hi):
+    try:
+        v = float(request.form.get(key, default))
+    except (TypeError, ValueError):
+        v = default
+    return max(lo, min(hi, v))
+
+def opt_num(key):
+    raw = (request.form.get(key) or "").strip()
+    try:
+        return float(raw) if raw else None
+    except ValueError:
+        return None
+
+@app.post("/api/edit")
+def edit():
+    if limited(request.remote_addr, limit=8):
+        return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
+    tmp = tempfile.mkdtemp()
+    try:
+        src, stem = save_upload(tmp)
+        start, end = fnum("start", 0, 0, 86400), opt_num("end")
+        if end is not None and end <= start:
+            raise ValueError("Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu.")
+        rotate = int(fnum("rotate", 0, 0, 270))
+        rotate = rotate if rotate in (90, 180, 270) else 0
+        height, speed = int(fnum("height", 0, 0, 1080)), fnum("speed", 1, 0.5, 2)
+        mute, precise = request.form.get("mute") == "1", request.form.get("precise") == "1"
+
+        vf, af = [], []
+        if rotate == 90: vf.append("transpose=1")
+        if rotate == 180: vf.append("hflip,vflip")
+        if rotate == 270: vf.append("transpose=2")
+        if height: vf.append(f"scale=-2:{height}")
+        if speed != 1:
+            vf.append(f"setpts=PTS/{speed:g}")
+            af.append(f"atempo={speed:g}")
+
+        out = Path(tmp) / "out.mp4"
+        args = (["-ss", f"{start:g}"] if start else []) + (["-t", f"{end - start:g}"] if end else []) + ["-i", str(src)]
+        if vf or precise:  # cần mã hóa lại
+            if vf: args += ["-vf", ",".join(vf)]
+            args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p"]
+            args += ["-an"] if mute else (["-af", ",".join(af)] if af else []) + ["-c:a", "aac", "-b:a", "128k"]
+            args += ["-movflags", "+faststart"]
+        else:  # chỉ cắt/tắt tiếng: sao chép luồng, rất nhanh
+            args += ["-c", "copy", "-avoid_negative_ts", "make_zero"] + (["-an"] if mute else [])
+        run_ffmpeg(args + [str(out)])
+    except ValueError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return err(str(e))
+    return send_result(out, f"{stem}-edit.mp4", tmp)
+
+@app.post("/api/gif")
+def gif():
+    if limited(request.remote_addr, limit=8):
+        return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
+    tmp = tempfile.mkdtemp()
+    try:
+        src, stem = save_upload(tmp)
+        start, dur = fnum("start", 0, 0, 86400), fnum("duration", 5, 0.5, 15)
+        fps, width = int(fnum("fps", 12, 5, 20)), int(fnum("width", 480, 160, 720))
+        out = Path(tmp) / "out.gif"
+        vf = (f"fps={fps},scale={width}:-2:flags=lanczos,split[a][b];"
+              "[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5")
+        run_ffmpeg((["-ss", f"{start:g}"] if start else []) + ["-t", f"{dur:g}", "-i", str(src),
+                    "-vf", vf, "-loop", "0", str(out)])
+    except ValueError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return err(str(e))
+    return send_result(out, f"{stem}.gif", tmp)
+
+@app.errorhandler(413)
+def too_big(_):
+    return err("Video quá lớn. Giới hạn là 100 MB.", 413)
 
 @app.get("/")
 def index():
@@ -96,64 +186,8 @@ def index():
     folder = base / "static" if (base / "static" / "index.html").exists() else base
     return send_from_directory(folder, "index.html")
 
-@app.post("/api/info")
-def info():
-    if limited(request.remote_addr):
-        return jsonify(error="Bạn thao tác quá nhanh. Hãy thử lại sau một phút."), 429
-    url = get_url()
-    if not url:
-        return jsonify(error="Liên kết không hợp lệ. Hãy dán liên kết TikTok hoặc Douyin."), 400
-    detail = ""
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
-            d = ydl.extract_info(url, download=False)
-        return jsonify(title=d.get("title") or "video",
-                       author=d.get("uploader") or d.get("channel") or "",
-                       thumbnail=d.get("thumbnail"), duration=d.get("duration"))
-    except Exception:
-        if is_douyin(url):
-            try:
-                it = douyin_item(url)
-                return jsonify(title=it["title"], author=it["author"], thumbnail=it["thumbnail"])
-            except Exception as e:
-                detail = f" [Douyin: {type(e).__name__}: {str(e)[:80]}]"
-    return jsonify(error="Không lấy được video. Video có thể ở chế độ riêng tư, đã bị xóa, "
-                         "hoặc TikTok/Douyin đang chặn máy chủ. Hãy thử lại sau." + detail), 422
-
-@app.get("/api/download")
-def download():
-    if limited(request.remote_addr, limit=10):
-        return jsonify(error="Bạn thao tác quá nhanh. Hãy thử lại sau một phút."), 429
-    url = get_url()
-    if not url:
-        return jsonify(error="Liên kết không hợp lệ."), 400
-    kind = request.args.get("type", "video")
-    tmp = tempfile.mkdtemp()
-    extra = {"outtmpl": f"{tmp}/%(id)s.%(ext)s"}
-    if kind == "audio":  # cần ffmpeg
-        extra.update(format="bestaudio/best", postprocessors=[
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}])
-    else:
-        extra["format"] = "best[ext=mp4]/best"
-    try:
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts(**extra)) as ydl:
-                d = ydl.extract_info(url, download=True)
-            path, title = next(Path(tmp).iterdir()), d.get("title") or d.get("id")
-        except Exception:
-            if not (is_douyin(url) and kind == "video"):
-                raise
-            it = douyin_item(url)
-            path, title = Path(tmp) / f"{it['id']}.mp4", it["title"]
-            with _open(it["video_url"], {"Referer": "https://www.douyin.com/"}) as r, open(path, "wb") as f:
-                shutil.copyfileobj(r, f)
-    except Exception:
-        shutil.rmtree(tmp, ignore_errors=True)
-        return jsonify(error="Tải không thành công. Hãy thử lại sau."), 422
-    name = re.sub(r'[\\/:*?"<>|\n\r]+', " ", title or "video").strip()[:80] or "video"
-    resp = send_file(path, as_attachment=True, download_name=f"{name}{path.suffix}")
-    resp.call_on_close(lambda: shutil.rmtree(tmp, ignore_errors=True))
-    return resp
-
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+    port = int(os.environ.get("PORT", 5000))
+    if "PORT" not in os.environ:  # chạy trên máy: tự mở trình duyệt
+        threading.Timer(1.5, lambda: webbrowser.open(f"http://localhost:{port}")).start()
+    app.run(host="0.0.0.0", port=port)

@@ -3,69 +3,165 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tải video TikTok và Douyin</title>
-<meta name="description" content="Dán liên kết TikTok hoặc Douyin, bấm Tải xuống để lưu video MP4 hoặc âm thanh MP3.">
+<title>Công cụ video: tải TikTok, chỉnh sửa, tạo GIF</title>
+<meta name="description" content="Tải video TikTok, cắt và chỉnh sửa video, chuyển video thành GIF. Miễn phí, không cần đăng nhập.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#eef1f6;--ink:#161b2e;--mute:#5d6580;--card:#fff;--line:#d5dae6;--accent:#2f4bff;--accent-ink:#fff;--err:#c4264a}
 @media (prefers-color-scheme:dark){:root{--bg:#10131f;--ink:#eef0f8;--mute:#9aa2bd;--card:#1a1f31;--line:#2c3350;--accent:#7b8dff;--accent-ink:#10131f;--err:#ff7a98}}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:400 16px/1.6 "Be Vietnam Pro",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:12vh 20px 40px}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:400 16px/1.6 "Be Vietnam Pro",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:8vh 20px 40px}
 main{width:100%;max-width:720px}
-h1{font-size:clamp(2rem,6vw,3.4rem);line-height:1.1;font-weight:800;letter-spacing:-.02em;margin:0 0 12px}
-.sub{color:var(--mute);margin:0 0 32px;max-width:46ch}
+h1{font-size:clamp(1.9rem,6vw,3.2rem);line-height:1.1;font-weight:800;letter-spacing:-.02em;margin:0 0 12px}
+.sub{color:var(--mute);margin:0 0 28px;max-width:48ch}
+.tabs{display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;margin-bottom:20px}
+.tabs button{flex:1;background:none;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.6;cursor:wait}
+.go{background:var(--accent);color:var(--accent-ink)}
+.ghost{background:none;color:var(--mute);border:1px solid var(--line)}
+.panel[hidden]{display:none}
 .bar{display:flex;gap:8px;background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:8px}
 .bar:focus-within{border-color:var(--accent)}
 .bar input{flex:1;min-width:0;border:0;outline:0;background:none;color:inherit;font:inherit;padding:10px 12px}
-button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 20px;cursor:pointer}
-button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-button:disabled{opacity:.6;cursor:wait}
-.ghost{background:none;color:var(--mute);border:1px solid var(--line)}
-.go{background:var(--accent);color:var(--accent-ink)}
-#msg{min-height:1.6em;margin:14px 4px 0;color:var(--mute)}
-#msg.err{color:var(--err)}
-.result{display:flex;gap:18px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:20px}
-.result[hidden]{display:none}
-.result img{width:112px;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:var(--line);flex:none}
+.msg{min-height:1.6em;margin:14px 4px 0;color:var(--mute)}
+.msg.err{color:var(--err)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}
+.card[hidden]{display:none}
+.row{display:flex;gap:18px}
+.row img{width:112px;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:var(--line);flex:none}
 .meta{display:flex;flex-direction:column;min-width:0}
 .meta h2{font-size:1rem;margin:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
-.meta p{margin:4px 0 16px;color:var(--mute);font-size:.9rem}
+.meta p{margin:4px 0 14px;color:var(--mute);font-size:.9rem}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
-footer{margin-top:48px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
-@media (max-width:480px){.bar{flex-wrap:wrap}.bar input{flex-basis:100%}.bar button{flex:1}.result img{width:84px}}
+.pick{display:block;border:2px dashed var(--line);border-radius:14px;padding:18px;text-align:center;color:var(--mute);cursor:pointer;background:var(--card)}
+.pick:hover,.pick:focus-within{border-color:var(--accent)}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+video,.out img{display:block;width:100%;max-height:340px;border-radius:10px;background:#000;margin-top:14px;object-fit:contain}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin-top:16px}
+.grid label{display:flex;flex-direction:column;gap:4px;font-size:.9rem;color:var(--mute)}
+.grid input[type=number],.grid select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+.inline{display:flex;gap:6px}
+.inline button{padding:6px 10px;font-size:.8rem;white-space:nowrap}
+.chk{flex-direction:row!important;align-items:center;gap:8px!important;color:var(--ink)!important}
+.full{grid-column:1/-1}
+.note{font-size:.85rem;color:var(--mute);margin:10px 0 0}
+.out{margin-top:16px}.out .go{margin-top:12px}
+footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
+@media (max-width:520px){.grid{grid-template-columns:1fr}.bar{flex-wrap:wrap}.bar input{flex-basis:100%}.bar button{flex:1}.row img{width:84px}}
 </style>
 </head>
 <body>
 <main>
-  <h1>Tải video TikTok và Douyin</h1>
-  <p class="sub">Dán liên kết, bấm Tải xuống. Không cần đăng nhập, không cần cài ứng dụng.</p>
+  <h1>Công cụ video</h1>
+  <p class="sub">Tải video TikTok, cắt và chỉnh sửa nhanh, chuyển video thành GIF. Không cần đăng nhập.</p>
 
-  <div class="bar">
-    <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Dán liên kết TikTok hoặc Douyin vào đây" aria-label="Liên kết video">
-    <button class="ghost" id="paste" type="button">Dán</button>
-    <button class="go" id="go" type="button">Tải xuống</button>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-dl" aria-selected="true" data-tab="dl">Tải video</button>
+    <button role="tab" id="t-ed" aria-selected="false" data-tab="ed">Chỉnh sửa</button>
+    <button role="tab" id="t-gif" aria-selected="false" data-tab="gif">Tạo GIF</button>
   </div>
-  <div id="msg" role="status" aria-live="polite"></div>
 
-  <section class="result" id="result" hidden>
-    <img id="thumb" alt="" referrerpolicy="no-referrer">
-    <div class="meta">
-      <h2 id="title"></h2>
-      <p id="author"></p>
-      <div class="acts">
-        <button class="go" data-type="video">Tải MP4</button>
-        <button class="ghost" data-type="audio">Tải MP3</button>
+  <!-- TẢI VIDEO -->
+  <section class="panel" id="p-dl">
+    <div class="bar">
+      <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Dán liên kết TikTok vào đây" aria-label="Liên kết video">
+      <button class="ghost" id="paste" type="button">Dán</button>
+      <button class="go" id="go" type="button">Tải xuống</button>
+    </div>
+    <div class="msg" id="dl-msg" role="status" aria-live="polite"></div>
+    <div class="card row" id="result" hidden>
+      <img id="thumb" alt="" referrerpolicy="no-referrer">
+      <div class="meta">
+        <h2 id="title"></h2><p id="author"></p>
+        <div class="acts">
+          <button class="go" data-type="video">Tải MP4</button>
+          <button class="ghost" data-type="audio">Tải MP3</button>
+        </div>
       </div>
     </div>
+    <div class="card" id="after" hidden>
+      <strong>Dùng video vừa tải:</strong>
+      <div class="acts" style="margin-top:10px">
+        <button class="ghost" data-goto="ed">Chỉnh sửa video này</button>
+        <button class="ghost" data-goto="gif">Tạo GIF từ video này</button>
+      </div>
+    </div>
+    <p class="note">Hiện chỉ hỗ trợ TikTok. Douyin tạm thời chưa dùng được.</p>
+  </section>
+
+  <!-- CHỈNH SỬA -->
+  <section class="panel" id="p-ed" hidden>
+    <label class="pick"><input type="file" accept="video/*" data-file><span class="fname">Chọn video từ máy (tối đa 100 MB)</span></label>
+    <video controls playsinline preload="metadata" class="pv" id="edVid"></video>
+    <div class="grid">
+      <label>Bắt đầu (giây)<span class="inline"><input type="number" id="ed-start" min="0" step="0.1" value="0"><button class="ghost" type="button" data-now="ed-start">Lấy từ video</button></span></label>
+      <label>Kết thúc (giây, để trống = hết)<span class="inline"><input type="number" id="ed-end" min="0" step="0.1"><button class="ghost" type="button" data-now="ed-end">Lấy từ video</button></span></label>
+      <label>Xoay<select id="ed-rotate"><option value="0">Không xoay</option><option value="90">Xoay phải 90°</option><option value="180">Xoay 180°</option><option value="270">Xoay trái 90°</option></select></label>
+      <label>Độ phân giải<select id="ed-height"><option value="0">Giữ nguyên</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
+      <label>Tốc độ<select id="ed-speed"><option value="0.5">Chậm 0.5x</option><option value="1" selected>Bình thường</option><option value="1.5">Nhanh 1.5x</option><option value="2">Nhanh 2x</option></select></label>
+      <label class="chk"><input type="checkbox" id="ed-mute"> Tắt tiếng</label>
+      <label class="chk full"><input type="checkbox" id="ed-precise" checked> Cắt chính xác (chậm hơn một chút). Bỏ chọn nếu muốn cắt nhanh, có thể lệch vài giây.</label>
+    </div>
+    <p style="margin:18px 0 0"><button class="go" id="ed-go" type="button">Xử lý video</button></p>
+    <div class="msg" id="ed-msg" role="status" aria-live="polite"></div>
+    <div class="out" id="ed-out"></div>
+  </section>
+
+  <!-- TẠO GIF -->
+  <section class="panel" id="p-gif" hidden>
+    <label class="pick"><input type="file" accept="video/*" data-file><span class="fname">Chọn video từ máy (tối đa 100 MB)</span></label>
+    <video controls playsinline preload="metadata" class="pv" id="gifVid"></video>
+    <div class="grid">
+      <label>Bắt đầu (giây)<span class="inline"><input type="number" id="gif-start" min="0" step="0.1" value="0"><button class="ghost" type="button" data-now="gif-start">Lấy từ video</button></span></label>
+      <label>Độ dài (giây, tối đa 15)<input type="number" id="gif-dur" min="0.5" max="15" step="0.5" value="5"></label>
+      <label>Số khung hình mỗi giây<select id="gif-fps"><option value="10">10 (nhẹ)</option><option value="12" selected>12</option><option value="15">15</option><option value="20">20 (mượt, nặng)</option></select></label>
+      <label>Chiều rộng<select id="gif-width"><option value="320">320 px (nhẹ)</option><option value="480" selected>480 px</option><option value="640">640 px</option></select></label>
+    </div>
+    <p style="margin:18px 0 0"><button class="go" id="gif-go" type="button">Tạo GIF</button></p>
+    <div class="msg" id="gif-msg" role="status" aria-live="polite"></div>
+    <div class="out" id="gif-out"></div>
   </section>
 </main>
-<footer>Chỉ tải video bạn có quyền sử dụng. Hãy tôn trọng bản quyền của người sáng tạo.</footer>
+<footer>Chỉ dùng video bạn có quyền sử dụng. Hãy tôn trọng bản quyền của người sáng tạo.</footer>
 
 <script>
 const $ = id => document.getElementById(id);
-const url = $("url"), msg = $("msg"), go = $("go"), result = $("result");
-const say = (t, err) => { msg.textContent = t; msg.className = err ? "err" : ""; };
+const say = (el, t, err) => { el.textContent = t; el.className = "msg" + (err ? " err" : ""); };
+const MAX = 100 * 1024 * 1024;
+let current = null, currentUrl = null;
+
+/* Tab */
+function tab(n) {
+  for (const k of ["dl", "ed", "gif"]) {
+    $("p-" + k).hidden = k !== n;
+    $("t-" + k).setAttribute("aria-selected", k === n);
+  }
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => tab(b.dataset.tab));
+document.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => tab(b.dataset.goto));
+
+/* Video đang dùng (dùng chung cho Chỉnh sửa và GIF) */
+function setCurrent(file) {
+  if (file.size > MAX) { current = null; return say($("ed-msg"), "Video quá lớn. Giới hạn là 100 MB.", true); }
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  current = file; currentUrl = URL.createObjectURL(file);
+  for (const id of ["edVid", "gifVid"]) $(id).src = currentUrl;
+  document.querySelectorAll(".fname").forEach(s => s.textContent = file.name);
+  for (const m of ["ed-msg", "gif-msg"]) say($(m), "");
+}
+document.querySelectorAll("[data-file]").forEach(i => i.onchange = () => i.files[0] && setCurrent(i.files[0]));
+document.querySelectorAll("[data-now]").forEach(b => b.onclick = () => {
+  const v = b.closest(".panel").querySelector("video");
+  $(b.dataset.now).value = v.currentTime.toFixed(1);
+});
+
+/* Tải video */
+const url = $("url"), go = $("go"), dlMsg = $("dl-msg");
+let lastBlobName = "video.mp4";
 
 async function post(path, body) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -73,42 +169,77 @@ async function post(path, body) {
   if (!r.ok) throw new Error(d.error || "Có lỗi xảy ra. Hãy thử lại.");
   return d;
 }
+function fname(r, fallback) {
+  const h = r.headers.get("Content-Disposition") || "";
+  const star = h.match(/filename\*=UTF-8''([^;]+)/i), plain = h.match(/filename="?([^";]+)/i);
+  try { return star ? decodeURIComponent(star[1]) : plain ? plain[1] : fallback; } catch { return fallback; }
+}
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 
 async function lookup() {
-  if (!url.value.trim()) return say("Hãy dán liên kết video trước.", true);
-  go.disabled = true; result.hidden = true; say("Đang lấy thông tin video...");
+  if (!url.value.trim()) return say(dlMsg, "Hãy dán liên kết video trước.", true);
+  go.disabled = true; $("result").hidden = true; $("after").hidden = true; say(dlMsg, "Đang lấy thông tin video...");
   try {
     const d = await post("/api/info", {url: url.value});
     $("thumb").src = d.thumbnail || "";
     $("title").textContent = d.title;
     $("author").textContent = d.author ? "Tác giả: " + d.author : "";
-    result.hidden = false; say("");
-  } catch (e) { say(e.message, true); }
+    $("result").hidden = false; say(dlMsg, "");
+  } catch (e) { say(dlMsg, e.message, true); }
   go.disabled = false;
 }
-
 async function save(type, btn) {
   const label = btn.textContent;
   btn.disabled = true; btn.textContent = "Đang tải...";
   try {
     const r = await fetch("/api/download?type=" + type + "&url=" + encodeURIComponent(url.value));
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Tải không thành công.");
-    const name = decodeURIComponent((r.headers.get("Content-Disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)?.[1] || "video");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    say("Đã tải xong.");
-  } catch (e) { say(e.message, true); }
+    const name = fname(r, type === "audio" ? "audio.mp3" : "video.mp4"), blob = await r.blob();
+    saveBlob(blob, name); say(dlMsg, "Đã tải xong.");
+    if (type === "video") { setCurrent(new File([blob], name, {type: blob.type || "video/mp4"})); $("after").hidden = false; }
+  } catch (e) { say(dlMsg, e.message, true); }
   btn.disabled = false; btn.textContent = label;
 }
-
 go.onclick = lookup;
 url.onkeydown = e => { if (e.key === "Enter") lookup(); };
 $("paste").onclick = async () => {
   try { url.value = await navigator.clipboard.readText(); lookup(); }
-  catch { say("Trình duyệt chưa cho phép dán. Hãy nhấn giữ vào ô và chọn Dán.", true); }
+  catch { say(dlMsg, "Trình duyệt chưa cho phép dán. Hãy nhấn giữ vào ô và chọn Dán.", true); }
 };
-result.querySelectorAll("[data-type]").forEach(b => b.onclick = () => save(b.dataset.type, b));
+$("result").querySelectorAll("[data-type]").forEach(b => b.onclick = () => save(b.dataset.type, b));
+
+/* Chỉnh sửa & GIF */
+async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
+  if (!current) return say(msgEl, "Hãy chọn video trước.", true);
+  const fd = new FormData(); fd.append("file", current);
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  btn.disabled = true; outEl.innerHTML = ""; say(msgEl, "Đang xử lý, có thể mất vài chục giây...");
+  try {
+    const r = await fetch(endpoint, {method: "POST", body: fd});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Có lỗi xảy ra.");
+    const blob = await r.blob(), name = fname(r, isGif ? "video.gif" : "video-edit.mp4"), u = URL.createObjectURL(blob);
+    const media = document.createElement(isGif ? "img" : "video");
+    media.src = u; if (!isGif) { media.controls = true; media.playsInline = true; } else media.alt = "GIF vừa tạo";
+    const a = document.createElement("a");
+    a.className = "btn go"; a.href = u; a.download = name;
+    a.textContent = "Tải về (" + (blob.size / 1048576).toFixed(1) + " MB)";
+    outEl.append(media, a); say(msgEl, "Xong rồi.");
+  } catch (e) { say(msgEl, e.message, true); }
+  btn.disabled = false;
+}
+$("ed-go").onclick = e => run(e.target, "/api/edit", {
+  start: $("ed-start").value || 0, end: $("ed-end").value, rotate: $("ed-rotate").value,
+  height: $("ed-height").value, speed: $("ed-speed").value,
+  mute: $("ed-mute").checked ? 1 : 0, precise: $("ed-precise").checked ? 1 : 0
+}, $("ed-msg"), $("ed-out"), false);
+$("gif-go").onclick = e => run(e.target, "/api/gif", {
+  start: $("gif-start").value || 0, duration: $("gif-dur").value || 5,
+  fps: $("gif-fps").value, width: $("gif-width").value
+}, $("gif-msg"), $("gif-out"), true);
 </script>
 </body>
 </html>
