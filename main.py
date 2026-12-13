@@ -161,43 +161,95 @@ def edit():
         return err(str(e))
     return send_result(out, f"{stem}-edit.mp4", tmp)
 
-def has_audio(path):
-    p = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True)
-    return "Audio:" in p.stderr
+def probe(path):
+    err_ = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True).stderr
+    m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", err_)
+    return ("Audio:" in err_), (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+CANVAS = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (720, 720), "4:5": (720, 900)}
+
+def num(v, lo, hi, default):
+    try:
+        return min(hi, max(lo, float(v)))
+    except (TypeError, ValueError):
+        return default
+
+def parse_clip(c):
+    return {"s": max(0.0, float(c["s"])), "e": float(c["e"]), "speed": num(c.get("speed"), 0.5, 2, 1),
+            "vol": num(c.get("vol"), 0, 2, 1), "fi": num(c.get("fi"), 0, 30, 0), "fo": num(c.get("fo"), 0, 30, 0),
+            "pitch": num(c.get("pitch"), 0.5, 2, 1), "rev": bool(c.get("rev")), "nr": bool(c.get("nr")),
+            "vocal": bool(c.get("vocal")), "bass": num(c.get("bass"), -10, 10, 0), "treble": num(c.get("treble"), -10, 10, 0)}
+
+def audio_chain(c, d):
+    a = f"[0:a]atrim=start={c['s']:.3f}:end={c['e']:.3f},asetpts=PTS-STARTPTS"
+    if c["rev"]: a += ",areverse"
+    if c["pitch"] != 1: a += f",aresample=44100,asetrate={44100 * c['pitch']:.0f},aresample=44100,atempo={1 / c['pitch']:.4f}"
+    a += f",atempo={c['speed']:g}"
+    if c["nr"]: a += ",afftdn"
+    if c["vocal"]: a += ",aformat=channel_layouts=stereo,pan=stereo|c0=c0-c1|c1=c1-c0"
+    if c["bass"]: a += f",bass=g={c['bass']:g}"
+    if c["treble"]: a += f",treble=g={c['treble']:g}"
+    a += f",volume={c['vol']:g}"
+    if c["fi"]: a += f",afade=t=in:st=0:d={min(c['fi'], d):g}"
+    if c["fo"]: a += f",afade=t=out:st={max(0, d - c['fo']):g}:d={min(c['fo'], d):g}"
+    return a
 
 @app.post("/api/export")
 def export():
-    """Xuất video từ dòng thời gian: danh sách clip {s,e,speed,vol,fi,fo} cắt từ một video gốc."""
+    """Xuất video từ dòng thời gian: clip, khung hình, chữ, xóa logo, hiệu ứng âm thanh."""
     if limited(request.remote_addr, limit=6):
         return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
     tmp = tempfile.mkdtemp()
     try:
         src, stem = save_upload(tmp)
         try:
-            raw = json.loads(request.form.get("clips", "[]"))[:40]
-            clips = [{"s": max(0.0, float(c["s"])), "e": float(c["e"]),
-                      "speed": min(2.0, max(0.5, float(c.get("speed", 1)))),
-                      "vol": min(2.0, max(0.0, float(c.get("vol", 1)))),
-                      "fi": max(0.0, float(c.get("fi", 0))), "fo": max(0.0, float(c.get("fo", 0)))} for c in raw]
+            clips = [parse_clip(c) for c in json.loads(request.form.get("clips", "[]"))[:40]]
+            texts = json.loads(request.form.get("texts", "[]"))[:10]
+            logo = json.loads(request.form.get("logo", "null"))
         except (ValueError, KeyError, TypeError):
             raise ValueError("Dữ liệu dòng thời gian không hợp lệ.")
         if not clips or any(c["e"] - c["s"] < 0.05 for c in clips):
             raise ValueError("Dòng thời gian trống hoặc có đoạn quá ngắn.")
-        audio = has_audio(src)
+        audio, (vw, vh) = probe(src)
         parts, joins = [], ""
         for i, c in enumerate(clips):
             d = (c["e"] - c["s"]) / c["speed"]
             parts.append(f"[0:v]trim=start={c['s']:.3f}:end={c['e']:.3f},setpts=(PTS-STARTPTS)/{c['speed']:g}[v{i}]")
-            if audio:
-                a = f"[0:a]atrim=start={c['s']:.3f}:end={c['e']:.3f},asetpts=PTS-STARTPTS,atempo={c['speed']:g},volume={c['vol']:g}"
-                if c["fi"]: a += f",afade=t=in:st=0:d={min(c['fi'], d):g}"
-                if c["fo"]: a += f",afade=t=out:st={max(0, d - c['fo']):g}:d={min(c['fo'], d):g}"
-                parts.append(a + f"[a{i}]")
+            if audio: parts.append(audio_chain(c, d) + f"[a{i}]")
             joins += f"[v{i}]" + (f"[a{i}]" if audio else "")
         parts.append(f"{joins}concat=n={len(clips)}:v=1:a={1 if audio else 0}[vc]" + ("[a]" if audio else ""))
-        parts.append("[vc]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]")
+        vf = []
+        if logo and vw and vh:  # xóa logo: làm mờ vùng chữ nhật (tọa độ theo % khung hình)
+            x, y = max(1, int(vw * num(logo.get("x"), 0, 99, 0) / 100)), max(1, int(vh * num(logo.get("y"), 0, 99, 0) / 100))
+            w, h = int(vw * num(logo.get("w"), 1, 100, 10) / 100), int(vh * num(logo.get("h"), 1, 100, 10) / 100)
+            w, h = max(4, min(w, vw - x - 1)), max(4, min(h, vh - y - 1))
+            vf.append(f"delogo=x={x}:y={y}:w={w}:h={h}")
+        cv = request.form.get("canvas", "orig")
+        if cv in CANVAS:
+            W, H = CANVAS[cv]
+            if request.form.get("fit") == "fill":
+                vf.append(f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}")
+            else:
+                vf.append(f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black")
+            vf.append("setsar=1")
+        else:
+            vf.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        vf.append("format=yuv420p")
+        parts.append("[vc]" + ",".join(vf) + "[vb]")
+        inputs, last = ["-i", str(src)], "vb"
+        for i, t in enumerate(texts):
+            f = request.files.get(f"text{i}")
+            if not f:
+                continue
+            p = Path(tmp) / f"t{i}.png"; f.save(p); inputs += ["-i", str(p)]
+            n = len(inputs) // 2 - 1
+            ts, te = num(t.get("s"), 0, 86400, 0), num(t.get("e"), 0, 86400, 86400)
+            parts.append(f"[{last}][{n}:v]overlay=x=main_w*{num(t.get('x'), 0, 100, 50) / 100:.3f}-overlay_w/2:"
+                         f"y=main_h*{num(t.get('y'), 0, 100, 50) / 100:.3f}-overlay_h/2:enable='between(t,{ts:g},{te:g})'[o{i}]")
+            last = f"o{i}"
+        parts.append(f"[{last}]null[v]")
         out = Path(tmp) / "out.mp4"
-        args = ["-i", str(src), "-filter_complex", ";".join(parts), "-map", "[v]"] + (["-map", "[a]"] if audio else [])
+        args = inputs + ["-filter_complex", ";".join(parts), "-map", "[v]"] + (["-map", "[a]"] if audio else [])
         args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"] + (["-c:a", "aac", "-b:a", "128k"] if audio else [])
         run_ffmpeg(args + ["-movflags", "+faststart", str(out)])
     except ValueError as e:

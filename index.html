@@ -61,6 +61,7 @@ video,.out img{display:block;width:100%;max-height:340px;border-radius:10px;back
 .clip.sel{opacity:1;outline:3px solid var(--ink)}
 .head{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:var(--err);border-radius:2px;pointer-events:none}
 input[type=range]{width:100%}
+details.card summary{cursor:pointer}details.card[open] summary{margin-bottom:4px}
 .note{font-size:.85rem;color:var(--mute);margin:10px 0 0}
 .out{margin-top:16px}.out .go{margin-top:12px}
 footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
@@ -126,6 +127,37 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
       <label>Âm vào dần (giây)<input type="number" id="ed-fi" min="0" max="10" step="0.5" value="0"></label>
       <label>Âm nhỏ dần (giây)<input type="number" id="ed-fo" min="0" max="10" step="0.5" value="0"></label>
     </div>
+    <details class="card"><summary><b>Âm thanh nâng cao</b> (đoạn đang chọn)</summary>
+      <div class="grid">
+        <label>Cao độ: <b id="ed-pitchv">100%</b><input type="range" id="ed-pitch" min="0.5" max="2" step="0.05" value="1"></label>
+        <label>Bass: <b id="ed-bassv">0</b> dB<input type="range" id="ed-bass" min="-10" max="10" step="1" value="0"></label>
+        <label>Treble: <b id="ed-treblev">0</b> dB<input type="range" id="ed-treble" min="-10" max="10" step="1" value="0"></label>
+        <label class="chk"><input type="checkbox" id="ed-rev"> Đảo ngược âm thanh</label>
+        <label class="chk"><input type="checkbox" id="ed-nr"> Giảm tiếng ồn</label>
+        <label class="chk"><input type="checkbox" id="ed-vocal"> Khử giọng hát (giữ nhạc nền)</label>
+      </div></details>
+    <details class="card"><summary><b>Khung hình và xóa logo</b> (áp dụng cho cả video)</summary>
+      <div class="grid">
+        <label>Khung hình<select id="ed-canvas"><option value="orig">Giữ nguyên</option><option value="9:16">9:16 (TikTok, Reels)</option><option value="16:9">16:9 (YouTube)</option><option value="1:1">1:1 (vuông)</option><option value="4:5">4:5 (Instagram)</option></select></label>
+        <label>Cách lấp khung<select id="ed-fit"><option value="fit">Giữ đủ hình, thêm viền đen</option><option value="fill">Cắt cho đầy khung</option></select></label>
+        <label class="chk full"><input type="checkbox" id="ed-logo"> Xóa logo: làm mờ một vùng chữ nhật (tính theo % khung hình gốc)</label>
+        <label>Cách trái (%)<input type="number" id="ed-lx" min="0" max="99" value="70"></label>
+        <label>Cách trên (%)<input type="number" id="ed-ly" min="0" max="99" value="5"></label>
+        <label>Rộng (%)<input type="number" id="ed-lw" min="1" max="100" value="25"></label>
+        <label>Cao (%)<input type="number" id="ed-lh" min="1" max="100" value="12"></label>
+      </div></details>
+    <details class="card"><summary><b>Chữ trên video</b></summary>
+      <div class="grid">
+        <label class="full">Nội dung<input type="text" id="tx-t" placeholder="Nhập chữ cần chèn" style="font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px"></label>
+        <label>Cỡ chữ (% chiều cao)<input type="number" id="tx-size" min="2" max="30" value="7"></label>
+        <label>Màu chữ<input type="color" id="tx-color" value="#ffffff" style="width:100%;height:38px"></label>
+        <label>Vị trí ngang (%)<input type="number" id="tx-x" min="0" max="100" value="50"></label>
+        <label>Vị trí dọc (%)<input type="number" id="tx-y" min="0" max="100" value="85"></label>
+        <label>Hiện từ giây<input type="number" id="tx-s" min="0" step="0.5" value="0"></label>
+        <label>Đến giây<input type="number" id="tx-e" min="0" step="0.5" value="5"></label>
+      </div>
+      <p style="margin:12px 0 0"><button class="ghost" id="tx-add" type="button">+ Thêm chữ</button></p>
+      <div id="tx-list" class="note"></div></details>
     <p style="margin:18px 0 0"><button class="go" id="ed-go" type="button">Xuất video</button></p>
     <div class="msg" id="ed-msg" role="status" aria-live="polite"></div>
     <div class="out" id="ed-out"></div>
@@ -296,7 +328,10 @@ function render() {
   });
   const c = clips[sel]; if (!c) return;
   $("ed-speed").value = String(c.speed); $("ed-vol").value = c.vol; $("ed-volv").textContent = Math.round(c.vol * 100) + "%";
-  $("ed-fi").value = c.fi; $("ed-fo").value = c.fo; paint();
+  $("ed-fi").value = c.fi; $("ed-fo").value = c.fo;
+  $("ed-pitch").value = c.pitch; $("ed-pitchv").textContent = Math.round(c.pitch * 100) + "%";
+  $("ed-bass").value = c.bass; $("ed-bassv").textContent = c.bass; $("ed-treble").value = c.treble; $("ed-treblev").textContent = c.treble;
+  $("ed-rev").checked = c.rev; $("ed-nr").checked = c.nr; $("ed-vocal").checked = c.vocal; paint();
 }
 function tick() {
   if (!playing) return;
@@ -309,7 +344,7 @@ function tick() {
   requestAnimationFrame(tick);
 }
 ev.onloadedmetadata = () => {
-  clips = [{s: 0, e: ev.duration, speed: 1, vol: 1, fi: 0, fo: 0}]; sel = 0; hist = []; playing = false;
+  clips = [{s: 0, e: ev.duration, speed: 1, vol: 1, fi: 0, fo: 0, pitch: 1, rev: false, nr: false, vocal: false, bass: 0, treble: 0}]; sel = 0; hist = []; playing = false;
   $("ed-play").textContent = "▶ Phát"; seek(0); render();
 };
 $("ed-play").onclick = () => {
@@ -336,7 +371,48 @@ $("ed-vol").onchange = e => setProp("vol", +e.target.value);
 $("ed-vol").oninput = e => $("ed-volv").textContent = Math.round(e.target.value * 100) + "%";
 $("ed-fi").onchange = e => setProp("fi", Math.max(0, +e.target.value || 0));
 $("ed-fo").onchange = e => setProp("fo", Math.max(0, +e.target.value || 0));
-$("ed-go").onclick = e => run(e.target, "/api/export", {clips: JSON.stringify(clips)}, $("ed-msg"), $("ed-out"), false);
+$("ed-pitch").onchange = e => setProp("pitch", +e.target.value);
+$("ed-pitch").oninput = e => $("ed-pitchv").textContent = Math.round(e.target.value * 100) + "%";
+for (const k of ["bass", "treble"]) {
+  $("ed-" + k).onchange = e => setProp(k, +e.target.value);
+  $("ed-" + k).oninput = e => $("ed-" + k + "v").textContent = e.target.value;
+}
+for (const k of ["rev", "nr", "vocal"]) $("ed-" + k).onchange = e => setProp(k, e.target.checked);
+
+/* Chữ trên video */
+let texts = [];
+const CH = {"9:16": 1280, "16:9": 720, "1:1": 720, "4:5": 900};
+const outH = () => CH[$("ed-canvas").value] || ev.videoHeight || 720;
+function drawTexts() {
+  $("tx-list").innerHTML = "";
+  texts.forEach((t, i) => {
+    const row = document.createElement("div"), b = document.createElement("button");
+    row.textContent = `"${t.t}" (${t.s}s đến ${t.e}s) `; b.className = "ghost"; b.textContent = "Xóa"; b.style.padding = "2px 10px";
+    b.onclick = () => { texts.splice(i, 1); drawTexts(); }; row.append(b); $("tx-list").append(row);
+  });
+}
+$("tx-add").onclick = () => {
+  const t = $("tx-t").value.trim();
+  if (!t) return say($("ed-msg"), "Hãy nhập nội dung chữ.", true);
+  if (texts.length >= 10) return say($("ed-msg"), "Tối đa 10 đoạn chữ.", true);
+  texts.push({t, size: +$("tx-size").value || 7, color: $("tx-color").value, x: +$("tx-x").value, y: +$("tx-y").value, s: +$("tx-s").value || 0, e: +$("tx-e").value || 5});
+  $("tx-t").value = ""; say($("ed-msg"), "Đã thêm chữ. Chữ sẽ hiện trong video khi bấm Xuất video."); drawTexts();
+};
+function textPng(t) {
+  const px = Math.max(12, Math.round(outH() * t.size / 100)), c = document.createElement("canvas"), g = c.getContext("2d");
+  const font = `700 ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
+  g.font = font; c.width = Math.ceil(g.measureText(t.t).width) + px; c.height = Math.round(px * 1.6);
+  g.font = font; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  g.lineWidth = px / 6; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(t.t, c.width / 2, c.height / 2);
+  g.fillStyle = t.color; g.fillText(t.t, c.width / 2, c.height / 2);
+  return new Promise(r => c.toBlob(r, "image/png"));
+}
+$("ed-go").onclick = async e => {
+  const f = {clips: JSON.stringify(clips), canvas: $("ed-canvas").value, fit: $("ed-fit").value, texts: JSON.stringify(texts)};
+  if ($("ed-logo").checked) f.logo = JSON.stringify({x: +$("ed-lx").value, y: +$("ed-ly").value, w: +$("ed-lw").value, h: +$("ed-lh").value});
+  for (let i = 0; i < texts.length; i++) f["text" + i] = await textPng(texts[i]);
+  run(e.target, "/api/export", f, $("ed-msg"), $("ed-out"), false);
+};
 </script>
 </body>
 </html>
