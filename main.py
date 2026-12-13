@@ -265,9 +265,11 @@ def gif():
     try:
         src, stem = save_upload(tmp)
         start, dur = fnum("start", 0, 0, 86400), fnum("duration", 5, 0.5, 15)
-        fps, width = int(fnum("fps", 12, 5, 20)), int(fnum("width", 480, 160, 720))
+        fps, res = int(fnum("fps", 12, 5, 20)), request.form.get("res", "480")
         out = Path(tmp) / "out.gif"
-        vf = (f"fps={fps},scale={width}:-2:flags=lanczos,split[a][b];"
+        n = int(fnum("res", 480, 120, 1080)) if res.isdigit() else 0  # cạnh ngắn của GIF, 0 = giữ nguyên gốc
+        sc = (f"scale='if(gt(iw,ih),-2,min({n},iw))':'if(gt(iw,ih),min({n},ih),-2)':flags=lanczos," if n else "")
+        vf = (f"fps={fps},{sc}split[a][b];"
               "[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5")
         run_ffmpeg((["-ss", f"{start:g}"] if start else []) + ["-t", f"{dur:g}", "-i", str(src),
                     "-vf", vf, "-loop", "0", str(out)])

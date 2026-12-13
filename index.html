@@ -173,8 +173,9 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
     <div class="grid">
       <label>Bắt đầu (giây)<span class="inline"><input type="number" id="gif-start" min="0" step="0.1" value="0"><button class="ghost" type="button" data-now="gif-start">Lấy từ video</button></span></label>
       <label>Độ dài (giây, tối đa 15)<input type="number" id="gif-dur" min="0.5" max="15" step="0.5" value="5"></label>
+      <p class="note full" style="margin:0">Độ phân giải càng cao thì GIF càng nặng và xử lý càng lâu. Nên chọn 480p hoặc thấp hơn nếu muốn gửi qua tin nhắn.</p>
       <label>Số khung hình mỗi giây<select id="gif-fps"><option value="10">10 (nhẹ)</option><option value="12" selected>12</option><option value="15">15</option><option value="20">20 (mượt, nặng)</option></select></label>
-      <label>Chiều rộng<select id="gif-width"><option value="320">320 px (nhẹ)</option><option value="480" selected>480 px</option><option value="640">640 px</option></select></label>
+      <label>Độ phân giải (cạnh ngắn)<select id="gif-res"><option value="144">144p (rất nhẹ)</option><option value="240">240p</option><option value="360">360p</option><option value="480" selected>480p</option><option value="540">540p</option><option value="720">720p (HD)</option><option value="1080">1080p (Full HD, rất nặng)</option><option value="orig">Giữ nguyên độ phân giải gốc</option></select></label>
     </div>
     <p style="margin:18px 0 0"><button class="go" id="gif-go" type="button">Tạo GIF</button></p>
     <div class="msg" id="gif-msg" role="status" aria-live="polite"></div>
@@ -293,7 +294,7 @@ async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
 }
 $("gif-go").onclick = e => run(e.target, "/api/gif", {
   start: $("gif-start").value || 0, duration: $("gif-dur").value || 5,
-  fps: $("gif-fps").value, width: $("gif-width").value
+  fps: $("gif-fps").value, res: $("gif-res").value
 }, $("gif-msg"), $("gif-out"), true);
 
 /* Trình chỉnh sửa theo dòng thời gian */
