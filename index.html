@@ -12,6 +12,7 @@ function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
 gtag('config', 'G-L58KFPPX7T');
 </script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8E%AC%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -143,6 +144,9 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
       <div class="grid">
         <label>Khung hình<select id="ed-canvas"><option value="orig">Giữ nguyên</option><option value="9:16">9:16 (TikTok, Reels)</option><option value="16:9">16:9 (YouTube)</option><option value="1:1">1:1 (vuông)</option><option value="4:5">4:5 (Instagram)</option></select></label>
         <label>Cách lấp khung<select id="ed-fit"><option value="fit">Giữ đủ hình, thêm viền đen</option><option value="fill">Cắt cho đầy khung</option></select></label>
+        <label>Xoay<select id="ed-rotate"><option value="0">Không xoay</option><option value="90">Xoay phải 90°</option><option value="180">Xoay 180°</option><option value="270">Xoay trái 90°</option></select></label>
+        <label>Lật hình<select id="ed-flip"><option value="">Không lật</option><option value="h">Lật ngang</option><option value="v">Lật dọc</option></select></label>
+        <label class="full">Độ phân giải khi xuất (cạnh ngắn, áp dụng khi chọn khung "Giữ nguyên")<select id="ed-outres"><option value="0">Giữ nguyên</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p (nhẹ nhất)</option></select></label>
         <label class="chk full"><input type="checkbox" id="ed-logo"> Xóa logo: làm mờ một vùng chữ nhật (tính theo % khung hình gốc)</label>
         <label>Cách trái (%)<input type="number" id="ed-lx" min="0" max="99" value="70"></label>
         <label>Cách trên (%)<input type="number" id="ed-ly" min="0" max="99" value="5"></label>
@@ -162,6 +166,7 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
       <p style="margin:12px 0 0"><button class="ghost" id="tx-add" type="button">+ Thêm chữ</button></p>
       <div id="tx-list" class="note"></div></details>
     <p style="margin:18px 0 0"><button class="go" id="ed-go" type="button">Xuất video</button></p>
+    <p class="acts"><button class="ghost" id="ed-frame" type="button">Lưu khung hình hiện tại (PNG)</button><button class="ghost" id="ed-mp3" type="button">Tách âm thanh MP3</button></p>
     <div class="msg" id="ed-msg" role="status" aria-live="polite"></div>
     <div class="out" id="ed-out"></div>
   </section>
@@ -173,8 +178,9 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
     <div class="grid">
       <label>Bắt đầu (giây)<span class="inline"><input type="number" id="gif-start" min="0" step="0.1" value="0"><button class="ghost" type="button" data-now="gif-start">Lấy từ video</button></span></label>
       <label>Độ dài (giây, tối đa 15)<input type="number" id="gif-dur" min="0.5" max="15" step="0.5" value="5"></label>
+      <label>Lặp<select id="gif-loop"><option value="inf">Lặp mãi mãi</option><option value="once">Chỉ phát một lần</option></select></label>
       <p class="note full" style="margin:0">Độ phân giải càng cao thì GIF càng nặng và xử lý càng lâu. Nên chọn 480p hoặc thấp hơn nếu muốn gửi qua tin nhắn.</p>
-      <label>Số khung hình mỗi giây<select id="gif-fps"><option value="10">10 (nhẹ)</option><option value="12" selected>12</option><option value="15">15</option><option value="20">20 (mượt, nặng)</option></select></label>
+      <label>Số khung hình mỗi giây<select id="gif-fps"><option value="10">10 (nhẹ)</option><option value="12" selected>12</option><option value="15">15</option><option value="20">20</option><option value="24">24</option><option value="30">30 (mượt, rất nặng)</option></select></label>
       <label>Độ phân giải (cạnh ngắn)<select id="gif-res"><option value="144">144p (rất nhẹ)</option><option value="240">240p</option><option value="360">360p</option><option value="480" selected>480p</option><option value="540">540p</option><option value="720">720p (HD)</option><option value="1080">1080p (Full HD, rất nặng)</option><option value="orig">Giữ nguyên độ phân giải gốc</option></select></label>
     </div>
     <p style="margin:18px 0 0"><button class="go" id="gif-go" type="button">Tạo GIF</button></p>
@@ -207,7 +213,7 @@ document.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => tab(b.da
 
 /* Video đang dùng (dùng chung cho Chỉnh sửa và GIF) */
 function setCurrent(file) {
-  if (file.size > MAX) { current = null; return say($("ed-msg"), "Video quá lớn. Giới hạn là 100 MB.", true); }
+  if (file.size > MAX) { current = null; for (const m of ["ed-msg", "gif-msg"]) say($(m), "Video quá lớn. Giới hạn là 100 MB.", true); return; }
   if (currentUrl) URL.revokeObjectURL(currentUrl);
   current = file; currentUrl = URL.createObjectURL(file);
   for (const id of ["edVid", "gifVid"]) $(id).src = currentUrl;
@@ -237,7 +243,7 @@ function fname(r, fallback) {
 }
 function saveBlob(blob, name) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
@@ -278,7 +284,7 @@ async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
   if (!current) return say(msgEl, "Hãy chọn video trước.", true);
   const fd = new FormData(); fd.append("file", current);
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
-  btn.disabled = true; outEl.innerHTML = ""; say(msgEl, "Đang xử lý, có thể mất vài chục giây...");
+  btn.disabled = true; outEl.innerHTML = ""; const t0 = Date.now(), iv = setInterval(() => say(msgEl, "Đang xử lý... " + Math.round((Date.now() - t0) / 1000) + " giây"), 1000); say(msgEl, "Đang xử lý...");
   try {
     const r = await fetch(endpoint, {method: "POST", body: fd});
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Có lỗi xảy ra.");
@@ -290,11 +296,11 @@ async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
     a.textContent = "Tải về (" + (blob.size / 1048576).toFixed(1) + " MB)";
     outEl.append(media, a); say(msgEl, "Xong rồi."); track(isGif ? "make_gif" : "edit_video");
   } catch (e) { say(msgEl, e.message, true); }
-  btn.disabled = false;
+  clearInterval(iv); btn.disabled = false;
 }
 $("gif-go").onclick = e => run(e.target, "/api/gif", {
   start: $("gif-start").value || 0, duration: $("gif-dur").value || 5,
-  fps: $("gif-fps").value, res: $("gif-res").value
+  fps: $("gif-fps").value, res: $("gif-res").value, loop: $("gif-loop").value
 }, $("gif-msg"), $("gif-out"), true);
 
 /* Trình chỉnh sửa theo dòng thời gian */
@@ -351,6 +357,7 @@ function tick() {
   tlT = startOf(ci) + (ev.currentTime - clips[ci].s) / clips[ci].speed; paint();
   requestAnimationFrame(tick);
 }
+ev.onerror = () => { clips = []; render(); for (const m of ["ed-msg", "gif-msg"]) say($(m), "Trình duyệt không mở được video này. Hãy dùng file MP4 (H.264).", true); };
 ev.onloadedmetadata = () => {
   clips = [{s: 0, e: ev.duration, speed: 1, vol: 1, fi: 0, fo: 0, pitch: 1, rev: false, nr: false, vocal: false, bass: 0, treble: 0}]; sel = 0; hist = []; playing = false;
   $("ed-play").textContent = "▶ Phát"; seek(0); render();
@@ -416,10 +423,27 @@ function textPng(t) {
   return new Promise(r => c.toBlob(r, "image/png"));
 }
 $("ed-go").onclick = async e => {
-  const f = {clips: JSON.stringify(clips), canvas: $("ed-canvas").value, fit: $("ed-fit").value, texts: JSON.stringify(texts)};
+  const f = {clips: JSON.stringify(clips), canvas: $("ed-canvas").value, fit: $("ed-fit").value, texts: JSON.stringify(texts), rotate: $("ed-rotate").value, flip: $("ed-flip").value, res: $("ed-outres").value};
   if ($("ed-logo").checked) f.logo = JSON.stringify({x: +$("ed-lx").value, y: +$("ed-ly").value, w: +$("ed-lw").value, h: +$("ed-lh").value});
   for (let i = 0; i < texts.length; i++) f["text" + i] = await textPng(texts[i]);
   run(e.target, "/api/export", f, $("ed-msg"), $("ed-out"), false);
+};
+
+$("ed-frame").onclick = () => {
+  if (!ev.videoWidth) return say($("ed-msg"), "Hãy chọn video trước.", true);
+  const c = document.createElement("canvas"); c.width = ev.videoWidth; c.height = ev.videoHeight;
+  c.getContext("2d").drawImage(ev, 0, 0);
+  c.toBlob(b => { saveBlob(b, "khung-hinh-" + ev.currentTime.toFixed(1) + "s.png"); say($("ed-msg"), "Đã lưu khung hình."); }, "image/png");
+};
+$("ed-mp3").onclick = async e => {
+  if (!current) return say($("ed-msg"), "Hãy chọn video trước.", true);
+  const fd = new FormData(); fd.append("file", current); e.target.disabled = true; say($("ed-msg"), "Đang tách âm thanh...");
+  try {
+    const r = await fetch("/api/mp3", {method: "POST", body: fd});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Có lỗi xảy ra.");
+    saveBlob(await r.blob(), fname(r, "audio.mp3")); say($("ed-msg"), "Đã tách xong."); track("extract_mp3");
+  } catch (err) { say($("ed-msg"), err.message, true); }
+  e.target.disabled = false;
 };
 </script>
 </body>

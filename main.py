@@ -1,4 +1,4 @@
-import json, os, re, shutil, subprocess, tempfile, threading, time, webbrowser
+import copy, json, os, re, shutil, subprocess, tempfile, threading, time, webbrowser
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -15,8 +15,11 @@ URL_RE = re.compile(r"https?://[^\s]+", re.I)
 TIKTOK_RE = re.compile(r"^https?://([\w-]+\.)*tiktok\.com(/|$)", re.I)
 
 hits = defaultdict(deque)
-def limited(ip, limit=20, window=60):
-    now, q = time.time(), hits[ip]
+def client_ip():
+    return (request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote_addr or "?")
+
+def limited(_ip, limit=20, window=60):
+    now, q = time.time(), hits[client_ip()]
     while q and now - q[0] > window:
         q.popleft()
     q.append(now)
@@ -47,7 +50,17 @@ def get_url():
     url = m.group(0).rstrip(".,)") if m else ""
     if "douyin.com" in url.lower():
         return None, "Douyin tạm thời chưa được hỗ trợ. Hiện chỉ tải được video TikTok."
+    if "/photo/" in url:
+        return None, "Bài đăng dạng ảnh (slideshow) chưa được hỗ trợ. Hãy dùng liên kết của video."
     return (url, None) if TIKTOK_RE.match(url) else (None, "Liên kết không hợp lệ. Hãy dán liên kết TikTok.")
+
+CACHE = {}  # url -> (thời điểm, thông tin video), giữ 5 phút
+def cache_put(url, d):
+    now = time.time()
+    for k in [k for k, v in CACHE.items() if now - v[0] > 300]:
+        CACHE.pop(k, None)
+    if len(CACHE) < 50:
+        CACHE[url] = (now, d)
 
 @app.post("/api/info")
 def info():
@@ -59,6 +72,7 @@ def info():
     try:
         with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
             d = ydl.extract_info(url, download=False)
+        cache_put(url, d)
     except Exception as e:
         return err("Không lấy được video. Video có thể ở chế độ riêng tư, đã bị xóa, "
                    "hoặc TikTok đang chặn máy chủ. Hãy thử lại sau." + why(e), 422)
@@ -82,7 +96,14 @@ def download():
         extra["format"] = "best[ext=mp4]/best"
     try:
         with yt_dlp.YoutubeDL(ydl_opts(**extra)) as ydl:
-            d = ydl.extract_info(url, download=True)
+            hit = CACHE.get(url)
+            try:
+                if not (hit and time.time() - hit[0] < 300):
+                    raise LookupError
+                d = ydl.process_ie_result(copy.deepcopy(hit[1]), download=True)
+            except Exception:  # không có sẵn hoặc đã hết hạn: lấy lại từ đầu
+                for f in Path(tmp).iterdir(): f.unlink()
+                d = ydl.extract_info(url, download=True)
         path = next(Path(tmp).iterdir())
     except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -91,12 +112,18 @@ def download():
     return send_result(path, f"{name}{path.suffix}", tmp)
 
 # ---------------- Chỉnh sửa video & tạo GIF (ffmpeg) ----------------
+JOBS = threading.BoundedSemaphore(2)
+
 def run_ffmpeg(args, timeout=280):
+    if not JOBS.acquire(blocking=False):
+        raise ValueError("Máy chủ đang bận xử lý video của người khác. Hãy thử lại sau ít phút.")
     try:
         p = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *args],
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise ValueError("Xử lý quá lâu. Hãy dùng video ngắn hơn hoặc nhỏ hơn.")
+    finally:
+        JOBS.release()
     if p.returncode:
         raise ValueError("Không xử lý được video này. Hãy thử file khác (MP4 là tốt nhất).")
 
@@ -224,6 +251,10 @@ def export():
             w, h = int(vw * num(logo.get("w"), 1, 100, 10) / 100), int(vh * num(logo.get("h"), 1, 100, 10) / 100)
             w, h = max(4, min(w, vw - x - 1)), max(4, min(h, vh - y - 1))
             vf.append(f"delogo=x={x}:y={y}:w={w}:h={h}")
+        rot = {"90": "transpose=1", "180": "hflip,vflip", "270": "transpose=2"}.get(request.form.get("rotate", "0"))
+        if rot: vf.append(rot)
+        if request.form.get("flip") == "h": vf.append("hflip")
+        if request.form.get("flip") == "v": vf.append("vflip")
         cv = request.form.get("canvas", "orig")
         if cv in CANVAS:
             W, H = CANVAS[cv]
@@ -233,6 +264,9 @@ def export():
                 vf.append(f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black")
             vf.append("setsar=1")
         else:
+            n = int(num(request.form.get("res"), 0, 1080, 0))  # cạnh ngắn khi xuất, 0 = giữ nguyên
+            if n >= 120:
+                vf.append(f"scale='if(gt(iw,ih),-2,min({n},iw))':'if(gt(iw,ih),min({n},ih),-2)'")
             vf.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
         vf.append("format=yuv420p")
         parts.append("[vc]" + ",".join(vf) + "[vb]")
@@ -257,6 +291,22 @@ def export():
         return err(str(e))
     return send_result(out, f"{stem}-edit.mp4", tmp)
 
+@app.post("/api/mp3")
+def mp3():
+    if limited(None, limit=8):
+        return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
+    tmp = tempfile.mkdtemp()
+    try:
+        src, stem = save_upload(tmp)
+        if not probe(src)[0]:
+            raise ValueError("Video này không có âm thanh.")
+        out = Path(tmp) / "out.mp3"
+        run_ffmpeg(["-i", str(src), "-vn", "-c:a", "libmp3lame", "-q:a", "2", str(out)])
+    except ValueError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return err(str(e))
+    return send_result(out, f"{stem}.mp3", tmp)
+
 @app.post("/api/gif")
 def gif():
     if limited(request.remote_addr, limit=8):
@@ -265,14 +315,14 @@ def gif():
     try:
         src, stem = save_upload(tmp)
         start, dur = fnum("start", 0, 0, 86400), fnum("duration", 5, 0.5, 15)
-        fps, res = int(fnum("fps", 12, 5, 20)), request.form.get("res", "480")
+        fps, res = int(fnum("fps", 12, 5, 30)), request.form.get("res", "480")
         out = Path(tmp) / "out.gif"
         n = int(fnum("res", 480, 120, 1080)) if res.isdigit() else 0  # cạnh ngắn của GIF, 0 = giữ nguyên gốc
         sc = (f"scale='if(gt(iw,ih),-2,min({n},iw))':'if(gt(iw,ih),min({n},ih),-2)':flags=lanczos," if n else "")
         vf = (f"fps={fps},{sc}split[a][b];"
               "[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5")
         run_ffmpeg((["-ss", f"{start:g}"] if start else []) + ["-t", f"{dur:g}", "-i", str(src),
-                    "-vf", vf, "-loop", "0", str(out)])
+                    "-vf", vf, "-loop", "-1" if request.form.get("loop") == "once" else "0", str(out)])
     except ValueError as e:
         shutil.rmtree(tmp, ignore_errors=True)
         return err(str(e))
