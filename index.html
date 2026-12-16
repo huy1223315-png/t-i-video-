@@ -66,11 +66,20 @@ details.card summary{cursor:pointer}details.card[open] summary{margin-bottom:4px
 .zalo{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:50;display:flex;align-items:center;gap:8px;background:#0068ff;color:#fff;text-decoration:none;font-weight:700;font-size:.9rem;padding:10px 16px 10px 10px;border-radius:999px;box-shadow:0 6px 20px rgba(0,104,255,.4)}
 .zalo:hover{background:#0057d9}.zalo svg{flex:none}
 @media (max-width:520px){.zalo{padding:10px}.zalo span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+textarea#bt-in{width:100%;font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--ink);border-radius:14px;padding:12px;resize:vertical}
+textarea#bt-in:focus,textarea#bt-in.over{outline:0;border-color:var(--accent)}
+.queue{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.queue li{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:.9rem}
+.queue .qn{color:var(--mute);width:1.6em;flex:none}.queue .qu{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queue .qs{flex:none;font-weight:700;font-size:.8rem;padding:2px 10px;border-radius:999px;background:var(--bg);color:var(--mute);max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queue .run .qs{background:var(--accent);color:var(--accent-ink)}.queue .ok .qs{background:#1a8f5a;color:#fff}.queue .err .qs{background:var(--err);color:#fff}
+@media (max-width:520px){.tabs button{padding:10px 4px;font-size:.78rem}}
 .note{font-size:.85rem;color:var(--mute);margin:10px 0 0}
 .out{margin-top:16px}.out .go{margin-top:12px}
 footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
 @media (max-width:520px){.grid{grid-template-columns:1fr}.bar{flex-wrap:wrap}.bar input{flex-basis:100%}.bar button{flex:1}.row img{width:84px}}
 </style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
 <main>
@@ -79,6 +88,7 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
 
   <div class="tabs" role="tablist">
     <button role="tab" id="t-dl" aria-selected="true" data-tab="dl">Tải video</button>
+    <button role="tab" id="t-bt" aria-selected="false" data-tab="bt">Tải hàng loạt</button>
     <button role="tab" id="t-ed" aria-selected="false" data-tab="ed">Chỉnh sửa</button>
     <button role="tab" id="t-gif" aria-selected="false" data-tab="gif">Tạo GIF</button>
   </div>
@@ -109,6 +119,26 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
       </div>
     </div>
     <p class="note">Hiện chỉ hỗ trợ TikTok. Douyin tạm thời chưa dùng được.</p>
+  </section>
+
+  <!-- TẢI HÀNG LOẠT -->
+  <section class="panel" id="p-bt" hidden>
+    <textarea id="bt-in" rows="6" placeholder="Dán nhiều link TikTok, mỗi link một dòng.&#10;Hoặc kéo thả file .txt chứa danh sách link vào đây." aria-label="Danh sách liên kết"></textarea>
+    <div class="msg" id="bt-count"></div>
+    <div class="grid">
+      <label>Định dạng<select id="bt-type"><option value="video">Video MP4</option><option value="audio">Âm thanh MP3</option></select></label>
+      <label>Cách lưu<select id="bt-save"><option value="each">Tải từng file về máy</option><option value="zip">Gói tất cả vào một file ZIP</option></select></label>
+    </div>
+    <p class="acts" style="margin-top:14px">
+      <button class="go" id="bt-start" type="button">Bắt đầu tải</button>
+      <button class="ghost" id="bt-stop" type="button" disabled>Dừng</button>
+      <button class="ghost" id="bt-retry" type="button" hidden>Thử lại link lỗi</button>
+      <button class="ghost" id="bt-zip" type="button" hidden>Tải lại file ZIP</button>
+      <button class="ghost" id="bt-clear" type="button">Xóa danh sách</button>
+    </p>
+    <div class="msg" id="bt-msg" role="status" aria-live="polite"></div>
+    <ol class="queue" id="bt-list"></ol>
+    <p class="note">Tối đa 30 link mỗi lần. Các link được tải lần lượt từng cái một. Trình duyệt có thể hỏi quyền "tải nhiều file", hãy chọn Cho phép (hoặc dùng chế độ ZIP).</p>
   </section>
 
   <!-- CHỈNH SỬA -->
@@ -203,7 +233,7 @@ let current = null, currentUrl = null;
 
 /* Tab */
 function tab(n) {
-  for (const k of ["dl", "ed", "gif"]) {
+  for (const k of ["dl", "bt", "ed", "gif"]) {
     $("p-" + k).hidden = k !== n;
     $("t-" + k).setAttribute("aria-selected", k === n);
   }
@@ -445,6 +475,114 @@ $("ed-mp3").onclick = async e => {
   } catch (err) { say($("ed-msg"), err.message, true); }
   e.target.disabled = false;
 };
+
+/* Tải hàng loạt */
+const MAXQ = 30, WAIT = window.BT_FAST ? 5 : 15000, GAP = window.BT_FAST ? 5 : 1200;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function parseLinks(text) {
+  const seen = new Set(), out = [];
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>，。]+/gi)) {
+    const u = m[0].replace(/[.,)\]]+$/, "");
+    if (/^https?:\/\/([\w-]+\.)*tiktok\.com(\/|$)/i.test(u) && !seen.has(u)) { seen.add(u); out.push(u); }
+  }
+  return out;
+}
+let queue = [], running = false, stopFlag = false, aborter = null;
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+function drawQueue() {
+  const ol = $("bt-list"); ol.innerHTML = "";
+  const label = {wait: "Đang chờ", run: "Đang tải...", ok: "Xong", err: "Lỗi"};
+  queue.forEach((it, i) => {
+    const li = document.createElement("li"); li.className = it.state;
+    const n = document.createElement("span"), u = document.createElement("span"), st = document.createElement("span");
+    n.className = "qn"; n.textContent = i + 1; u.className = "qu"; u.textContent = it.url; u.title = it.url;
+    st.className = "qs"; st.textContent = (it.state === "ok" || it.state === "err" || it.state === "run") && it.msg ? label[it.state] + ": " + it.msg : label[it.state]; st.title = it.msg || "";
+    li.append(n, u, st); ol.append(li);
+  });
+  const c = s => queue.filter(i => i.state === s).length;
+  $("bt-retry").hidden = running || !c("err");
+  $("bt-zip").hidden = running || !queue.some(i => i.blob);
+  if (queue.length) say($("bt-msg"), `Xong ${c("ok")}/${queue.length}` + (c("err") ? ` · Lỗi ${c("err")}` : ""), false);
+}
+function setBusy(b) {
+  running = b;
+  for (const id of ["bt-start", "bt-clear", "bt-type", "bt-save"]) $(id).disabled = b;
+  $("bt-stop").disabled = !b;
+}
+function recount() {
+  const n = parseLinks($("bt-in").value).length;
+  say($("bt-count"), n ? `Tìm thấy ${n} link TikTok hợp lệ.` + (n > MAXQ ? ` Chỉ tải ${MAXQ} link đầu tiên.` : "") : "");
+}
+$("bt-in").oninput = recount;
+$("bt-in").ondragover = e => { e.preventDefault(); $("bt-in").classList.add("over"); };
+$("bt-in").ondragleave = () => $("bt-in").classList.remove("over");
+$("bt-in").ondrop = async e => {
+  e.preventDefault(); $("bt-in").classList.remove("over");
+  let add = "";
+  for (const f of e.dataTransfer.files || []) if (f.size < 1048576) add += "\n" + await f.text();
+  if (!add) add = "\n" + (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain"));
+  $("bt-in").value = ($("bt-in").value + add).trim(); recount();
+};
+async function fetchItem(it) {
+  const type = $("bt-type").value;
+  for (let attempt = 0; attempt < 3 && !stopFlag; attempt++) {
+    try {
+      aborter = new AbortController();
+      const r = await fetch("/api/download?type=" + type + "&url=" + encodeURIComponent(it.url), {signal: aborter.signal});
+      if (r.status === 429 || r.status === 503) { it.msg = "máy chủ bận, đang chờ..."; drawQueue(); await sleep(WAIT * (attempt + 1)); continue; }
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Tải không thành công.");
+      const blob = await r.blob(); it.name = fname(r, type === "audio" ? "audio.mp3" : "video.mp4");
+      it.state = "ok"; it.msg = (blob.size / 1048576).toFixed(1) + " MB";
+      if ($("bt-save").value === "zip") it.blob = blob; else saveBlob(blob, it.name);
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") { it.state = "wait"; it.msg = ""; return; }
+      it.state = "err"; it.msg = e.message.split(" [")[0].slice(0, 60); return;
+    }
+  }
+  if (it.state === "run") { it.state = "err"; it.msg = "máy chủ đang bận, hãy thử lại sau"; }
+}
+async function zipAll() {
+  const done = queue.filter(i => i.blob);
+  if (!done.length) return;
+  if (!window.JSZip) return say($("bt-msg"), "Chưa tải được thư viện nén. Hãy tải lại trang rồi thử lại.", true);
+  say($("bt-msg"), "Đang đóng gói ZIP..."); const z = new JSZip(), used = new Set();
+  for (const it of done) {
+    let n = it.name, k = 1;
+    while (used.has(n)) n = it.name.replace(/(\.[^.]+)?$/, ` (${++k})$1`);
+    used.add(n); z.file(n, it.blob);
+  }
+  saveBlob(await z.generateAsync({type: "blob", compression: "STORE"}), "tiktok-" + stamp() + ".zip");
+  say($("bt-msg"), `Đã đóng gói ${done.length} file vào ZIP.`);
+}
+async function runQueue() {
+  if (running) return;
+  stopFlag = false; setBusy(true); track("batch_start");
+  for (const it of queue) {
+    if (stopFlag) break;
+    if (it.state !== "wait") continue;
+    it.state = "run"; it.msg = ""; drawQueue();
+    await fetchItem(it); drawQueue();
+    if (!stopFlag) await sleep(GAP);
+  }
+  setBusy(false); drawQueue(); track("batch_done");
+  const ok = queue.filter(i => i.state === "ok").length;
+  if (!stopFlag && $("bt-save").value === "zip" && ok) await zipAll();
+}
+$("bt-start").onclick = () => {
+  const links = parseLinks($("bt-in").value).slice(0, MAXQ);
+  if (links.length) {
+    const old = new Map(queue.map(i => [i.url, i]));
+    queue = links.map(u => old.get(u) || {url: u, state: "wait", msg: ""});
+  }
+  if (!queue.length) return say($("bt-msg"), "Hãy dán ít nhất một link TikTok.", true);
+  if (!queue.some(i => i.state === "wait")) return say($("bt-msg"), "Tất cả link đã được xử lý. Bấm Thử lại nếu có link lỗi.", true);
+  drawQueue(); runQueue();
+};
+$("bt-stop").onclick = () => { stopFlag = true; if (aborter) aborter.abort(); say($("bt-msg"), "Đang dừng..."); };
+$("bt-retry").onclick = () => { queue.forEach(i => { if (i.state === "err") { i.state = "wait"; i.msg = ""; } }); drawQueue(); runQueue(); };
+$("bt-zip").onclick = zipAll;
+$("bt-clear").onclick = () => { if (running) return; queue = []; $("bt-in").value = ""; $("bt-list").innerHTML = ""; say($("bt-msg"), ""); recount(); drawQueue(); };
 </script>
 </body>
 </html>

@@ -81,12 +81,14 @@ def info():
 
 @app.get("/api/download")
 def download():
-    if limited(request.remote_addr, limit=10):
+    if limited(request.remote_addr, limit=30):
         return err("Bạn thao tác quá nhanh. Hãy thử lại sau một phút.", 429)
     url, msg = get_url()
     if not url:
         return err(msg)
     kind = request.args.get("type", "video")
+    if not DL_JOBS.acquire(blocking=False):
+        return err("Máy chủ đang bận, hãy thử lại sau ít giây.", 503)
     tmp = tempfile.mkdtemp()
     extra = {"outtmpl": f"{tmp}/%(id)s.%(ext)s"}
     if kind == "audio":
@@ -106,13 +108,16 @@ def download():
                 d = ydl.extract_info(url, download=True)
         path = next(Path(tmp).iterdir())
     except Exception as e:
+        DL_JOBS.release()
         shutil.rmtree(tmp, ignore_errors=True)
         return err("Tải không thành công. Hãy thử lại sau." + why(e), 422)
+    DL_JOBS.release()
     name = re.sub(r'[\\/:*?"<>|\n\r]+', " ", d.get("title") or "video").strip()[:80] or "video"
     return send_result(path, f"{name}{path.suffix}", tmp)
 
 # ---------------- Chỉnh sửa video & tạo GIF (ffmpeg) ----------------
 JOBS = threading.BoundedSemaphore(2)
+DL_JOBS = threading.BoundedSemaphore(3)  # số lượt tải TikTok chạy cùng lúc
 
 def run_ffmpeg(args, timeout=280):
     if not JOBS.acquire(blocking=False):
