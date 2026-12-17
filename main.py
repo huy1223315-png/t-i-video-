@@ -77,7 +77,8 @@ def info():
         return err("Không lấy được video. Video có thể ở chế độ riêng tư, đã bị xóa, "
                    "hoặc TikTok đang chặn máy chủ. Hãy thử lại sau." + why(e), 422)
     return jsonify(title=d.get("title") or "video", author=d.get("uploader") or d.get("channel") or "",
-                   thumbnail=d.get("thumbnail"), duration=d.get("duration"))
+                   thumbnail=d.get("thumbnail"), duration=d.get("duration"),
+                   short=min(d["width"], d["height"]) if d.get("width") and d.get("height") else None)
 
 @app.get("/api/download")
 def download():
@@ -87,13 +88,16 @@ def download():
     if not url:
         return err(msg)
     kind = request.args.get("type", "video")
+    fmt = request.args.get("fmt", "mp3")
+    fmt = fmt if fmt in ("mp3", "m4a", "aac") else "mp3"
+    res = int(num(request.args.get("res"), 0, 1080, 0))  # cạnh ngắn mong muốn, 0 = giữ nguyên
     if not DL_JOBS.acquire(blocking=False):
         return err("Máy chủ đang bận, hãy thử lại sau ít giây.", 503)
     tmp = tempfile.mkdtemp()
     extra = {"outtmpl": f"{tmp}/%(id)s.%(ext)s"}
     if kind == "audio":
         extra.update(format="bestaudio/best", postprocessors=[
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}])
+            {"key": "FFmpegExtractAudio", "preferredcodec": fmt, "preferredquality": "192"}])
     else:
         extra["format"] = "best[ext=mp4]/best"
     try:
@@ -112,6 +116,26 @@ def download():
         shutil.rmtree(tmp, ignore_errors=True)
         return err("Tải không thành công. Hãy thử lại sau." + why(e), 422)
     DL_JOBS.release()
+    if kind != "audio" and res >= 120:  # hạ độ phân giải nếu video gốc lớn hơn mức đã chọn
+        try:
+            _, (w, h) = probe(path)
+            if w and h and min(w, h) > res:
+                small = Path(tmp) / f"r{res}.mp4"
+                run_ffmpeg(["-i", str(path), "-vf",
+                            f"scale='if(gt(iw,ih),-2,{res})':'if(gt(iw,ih),{res},-2)'",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-c:a", "copy",
+                            "-movflags", "+faststart", str(small)])
+                path = small
+        except ValueError as e:
+            shutil.rmtree(tmp, ignore_errors=True)
+            return err(str(e))
+    if kind == "audio" and fmt == "aac" and path.suffix != ".aac":  # yt-dlp đặt AAC trong .m4a, đóng lại thành .aac thật
+        try:
+            out = Path(tmp) / "audio.aac"
+            run_ffmpeg(["-i", str(path), "-vn", "-c:a", "copy", "-f", "adts", str(out)])
+            path = out
+        except ValueError:
+            pass  # không đóng lại được thì giữ file m4a (cùng codec AAC)
     name = re.sub(r'[\\/:*?"<>|\n\r]+', " ", d.get("title") or "video").strip()[:80] or "video"
     return send_result(path, f"{name}{path.suffix}", tmp)
 

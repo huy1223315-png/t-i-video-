@@ -74,6 +74,9 @@ textarea#bt-in:focus,textarea#bt-in.over{outline:0;border-color:var(--accent)}
 .queue .qs{flex:none;font-weight:700;font-size:.8rem;padding:2px 10px;border-radius:999px;background:var(--bg);color:var(--mute);max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .queue .run .qs{background:var(--accent);color:var(--accent-ink)}.queue .ok .qs{background:#1a8f5a;color:#fff}.queue .err .qs{background:var(--err);color:#fff}
 @media (max-width:520px){.tabs button{padding:10px 4px;font-size:.78rem}}
+.inl{font-size:.85rem;color:var(--mute);display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.meta select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.meta .acts+.acts{margin-top:8px}
 .note{font-size:.85rem;color:var(--mute);margin:10px 0 0}
 .out{margin-top:16px}.out .go{margin-top:12px}
 footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:100%}
@@ -105,9 +108,12 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
       <img id="thumb" alt="" referrerpolicy="no-referrer">
       <div class="meta">
         <h2 id="title"></h2><p id="author"></p>
-        <div class="acts">
-          <button class="go" data-type="video">Tải MP4</button>
-          <button class="ghost" data-type="audio">Tải MP3</button>
+        <label class="inl">Độ phân giải <select id="dl-res"><option value="0">Gốc</option></select></label>
+        <div class="acts"><button class="go" data-type="video">Tải video MP4</button></div>
+        <div class="acts" style="margin-top:8px"><span class="inl">Chỉ lấy âm thanh:</span>
+          <button class="ghost" data-type="audio" data-fmt="mp3">MP3</button>
+          <button class="ghost" data-type="audio" data-fmt="m4a">M4A</button>
+          <button class="ghost" data-type="audio" data-fmt="aac">AAC</button>
         </div>
       </div>
     </div>
@@ -126,7 +132,8 @@ footer{margin-top:40px;color:var(--mute);font-size:.85rem;max-width:720px;width:
     <textarea id="bt-in" rows="6" placeholder="Dán nhiều link TikTok, mỗi link một dòng.&#10;Hoặc kéo thả file .txt chứa danh sách link vào đây." aria-label="Danh sách liên kết"></textarea>
     <div class="msg" id="bt-count"></div>
     <div class="grid">
-      <label>Định dạng<select id="bt-type"><option value="video">Video MP4</option><option value="audio">Âm thanh MP3</option></select></label>
+      <label>Định dạng<select id="bt-type"><option value="video">Video MP4</option><option value="mp3">Chỉ âm thanh MP3</option><option value="m4a">Chỉ âm thanh M4A</option><option value="aac">Chỉ âm thanh AAC</option></select></label>
+      <label>Độ phân giải (cho video)<select id="bt-res"><option value="0">Gốc</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
       <label>Cách lưu<select id="bt-save"><option value="each">Tải từng file về máy</option><option value="zip">Gói tất cả vào một file ZIP</option></select></label>
     </div>
     <p class="acts" style="margin-top:14px">
@@ -285,18 +292,21 @@ async function lookup() {
     $("thumb").src = d.thumbnail || "";
     $("title").textContent = d.title;
     $("author").textContent = d.author ? "Tác giả: " + d.author : "";
+    const opts = [`<option value="0">Gốc${d.short ? " (" + d.short + "p)" : ""}</option>`];
+    for (const n of [1080, 720, 540, 480, 360, 240]) if (!d.short || n < d.short) opts.push(`<option value="${n}">${n}p</option>`);
+    $("dl-res").innerHTML = opts.join("");
     $("result").hidden = false; say(dlMsg, "");
   } catch (e) { say(dlMsg, e.message, true); }
   go.disabled = false;
 }
-async function save(type, btn) {
+async function save(type, btn, fmt = "mp3") {
   const label = btn.textContent;
   btn.disabled = true; btn.textContent = "Đang tải...";
   try {
-    const r = await fetch("/api/download?type=" + type + "&url=" + encodeURIComponent(url.value));
+    const r = await fetch("/api/download?type=" + type + "&fmt=" + fmt + "&res=" + $("dl-res").value + "&url=" + encodeURIComponent(url.value));
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Tải không thành công.");
-    const name = fname(r, type === "audio" ? "audio.mp3" : "video.mp4"), blob = await r.blob();
-    saveBlob(blob, name); say(dlMsg, "Đã tải xong."); track(type === "audio" ? "download_mp3" : "download_video");
+    const name = fname(r, type === "audio" ? "audio." + fmt : "video.mp4"), blob = await r.blob();
+    saveBlob(blob, name); say(dlMsg, "Đã tải xong."); track(type === "audio" ? "download_" + fmt : "download_video");
     if (type === "video") { setCurrent(new File([blob], name, {type: blob.type || "video/mp4"})); $("after").hidden = false; }
   } catch (e) { say(dlMsg, e.message, true); }
   btn.disabled = false; btn.textContent = label;
@@ -307,7 +317,7 @@ $("paste").onclick = async () => {
   try { url.value = await navigator.clipboard.readText(); lookup(); }
   catch { say(dlMsg, "Trình duyệt chưa cho phép dán. Hãy nhấn giữ vào ô và chọn Dán.", true); }
 };
-$("result").querySelectorAll("[data-type]").forEach(b => b.onclick = () => save(b.dataset.type, b));
+$("result").querySelectorAll("[data-type]").forEach(b => b.onclick = () => save(b.dataset.type, b, b.dataset.fmt));
 
 /* Chỉnh sửa & GIF */
 async function run(btn, endpoint, fields, msgEl, outEl, isGif) {
@@ -506,7 +516,7 @@ function drawQueue() {
 }
 function setBusy(b) {
   running = b;
-  for (const id of ["bt-start", "bt-clear", "bt-type", "bt-save"]) $(id).disabled = b;
+  for (const id of ["bt-start", "bt-clear", "bt-type", "bt-res", "bt-save"]) $(id).disabled = b;
   $("bt-stop").disabled = !b;
 }
 function recount() {
@@ -524,14 +534,14 @@ $("bt-in").ondrop = async e => {
   $("bt-in").value = ($("bt-in").value + add).trim(); recount();
 };
 async function fetchItem(it) {
-  const type = $("bt-type").value;
+  const v = $("bt-type").value, type = v === "video" ? "video" : "audio";
   for (let attempt = 0; attempt < 3 && !stopFlag; attempt++) {
     try {
       aborter = new AbortController();
-      const r = await fetch("/api/download?type=" + type + "&url=" + encodeURIComponent(it.url), {signal: aborter.signal});
+      const r = await fetch("/api/download?type=" + type + "&fmt=" + v + "&res=" + $("bt-res").value + "&url=" + encodeURIComponent(it.url), {signal: aborter.signal});
       if (r.status === 429 || r.status === 503) { it.msg = "máy chủ bận, đang chờ..."; drawQueue(); await sleep(WAIT * (attempt + 1)); continue; }
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Tải không thành công.");
-      const blob = await r.blob(); it.name = fname(r, type === "audio" ? "audio.mp3" : "video.mp4");
+      const blob = await r.blob(); it.name = fname(r, type === "audio" ? "audio." + v : "video.mp4");
       it.state = "ok"; it.msg = (blob.size / 1048576).toFixed(1) + " MB";
       if ($("bt-save").value === "zip") it.blob = blob; else saveBlob(blob, it.name);
       return;
